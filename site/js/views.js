@@ -47,14 +47,23 @@ export const land = () => html`<main class="gate land" data-act="skip-verse">${l
   <p class="mut fade">${L('سورة البقرة، الآية ٢٨٢', 'Surat Al-Baqarah, 2:282')}</p>
   <button class="btn fade" data-act="start">${L('ابدأ', 'Start')}</button></main>`;
 const gate = (form, body) => html`<main class="gate">${logo}<form data-form="${form}" novalidate>${body}</form></main>`;
-export const login = () => html`<main class="gate">${logo}<h1>${L('تسجيل الدخول', 'Sign in')}</h1><p class="mut">${L('سجلاتك محفوظة على حسابك في Google.', 'Your records are saved to your Google account.')}</p>
-  <button class="btn" data-act="google">${L('الدخول بحساب Google', 'Continue with Google')}</button><button type="button" class="btn text" data-act="lang" data-v="${getLang() === 'ar' ? 'en' : 'ar'}">${getLang() === 'ar' ? 'English' : 'العربية'}</button></main>`;
+const bio = () => (window.PublicKeyCredential ? html`<button type="button" class="btn ghost" data-act="passkey-login">${icon('lock')} ${L('الدخول بالبصمة أو الوجه', 'Use fingerprint or face')}</button>` : '');
+export const login = () => gate('login', html`<h1>${L('تسجيل الدخول', 'Sign in')}</h1>
+  <label for="who">${L('البريد أو المعرّف', 'Email or ID')}</label><input id="who" name="who" class="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+  <label for="password">${L('كلمة المرور', 'Password')}</label><input id="password" name="password" class="ltr" type="password" autocomplete="current-password" required>
+  ${err}<button class="btn">${L('دخول', 'Sign in')}</button>${bio()}
+  <p class="mut small" style="margin-block:1.25rem .5rem">${L('أول مرة أو نسيت كلمة المرور؟', 'New here, or forgot your password?')}</p>
+  <button type="button" class="btn ghost" data-act="google">${L('الدخول بحساب Google', 'Continue with Google')}</button>
+  <button type="button" class="btn text" data-act="lang" data-v="${getLang() === 'ar' ? 'en' : 'ar'}">${getLang() === 'ar' ? 'English' : 'العربية'}</button>`);
+const pwFields = () => html`<label for="password">${L('كلمة المرور', 'Password')}</label><p class="mut small" id="pwh">${L('8 أحرف على الأقل. تدخل بها مع بريدك أو معرّفك.', 'At least 8 characters. Use it with your email or ID.')}</p>
+  <input id="password" name="password" class="ltr" type="password" minlength="8" maxlength="72" autocomplete="new-password" aria-describedby="pwh">
+  <label for="password2">${L('تأكيد كلمة المرور', 'Confirm password')}</label><input id="password2" name="password2" class="ltr" type="password" maxlength="72" autocomplete="new-password">`;
 export const setpin = () => gate('setpin', html`<h1>${L('أنشئ رقمك السري', 'Create your PIN')}</h1><p class="mut">${L('أربعة أرقام تُطلب عند فتح الموقع وعند تأكيد العمليات.', '4 digits, asked when you open the site and confirm actions.')}</p>
   <label for="pin">${L('الرقم السري', 'PIN')}</label><input id="pin" name="pin" class="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" required>
   <label for="pin2">${L('أعد كتابته', 'Repeat it')}</label><input id="pin2" name="pin2" class="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" required>${err}<button class="btn">${L('متابعة', 'Continue')}</button>`);
 export const unlock = () => gate('unlock', html`<h1>${L('أهلاً', 'Welcome')} ${me().first}</h1>
   <label for="pin">${L('أدخل رقمك السري', 'Enter your PIN')}</label><input id="pin" name="pin" class="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" required>${err}<button class="btn">${L('دخول', 'Open')}</button>
-  <button type="button" class="btn text" data-act="forgot">${L('نسيت الرقم السري', 'Forgot PIN')}</button>`);
+  ${bio()}<button type="button" class="btn text" data-act="forgot">${L('نسيت الرقم السري', 'Forgot PIN')}</button>`);
 export const failed = () => html`<main class="gate">${logo}<p>${S.fail}</p><button class="btn" data-act="retry">${L('إعادة المحاولة', 'Try again')}</button></main>`;
 export const loading = () => html`<main class="gate">${logo}<p class="mut">${L('لحظة…', 'One moment…')}</p></main>`;
 
@@ -69,7 +78,7 @@ const profileFields = (p) => html`<div class="two"><div><label for="first">${L('
   <label for="bank_account">${L('حسابك البنكي (اختياري)', 'Bank account (optional)')}</label><p class="mut small" id="bh">${L('أضف حسابك ليتمكن الأشخاص من تحويل الأموال إليك.', 'Add it so people can transfer money to you.')}</p>
   <input id="bank_account" name="bank_account" class="ltr" maxlength="34" autocomplete="off" aria-describedby="bh" placeholder="SA…" value="${p?.bank_account}">
   <label for="bank_name">${L('نوع حسابك البنكي (اختياري)', 'Bank (optional)')}</label><select id="bank_name" name="bank_name"><option value="">${L('اختر البنك', 'Choose the bank')}</option>${BANKS.map((b) => html`<option ${p?.bank_name === b ? html`selected` : ''}>${b}</option>`)}</select>`;
-export const register = () => gate('register', html`<h1>${L('عرّفنا بنفسك', 'About you')}</h1>${profileFields()}${err}<button class="btn">${L('متابعة', 'Continue')}</button>`);
+export const register = () => gate('register', html`<h1>${L('عرّفنا بنفسك', 'About you')}</h1>${profileFields()}${pwFields()}${err}<button class="btn">${L('متابعة', 'Continue')}</button>`);
 
 // ───────────── الإطار ─────────────
 function header() {
@@ -190,7 +199,9 @@ function statement() {
   return html`${back('more', L('كشف الحساب', 'Statement'))}<section class="card"><ul class="list">${[...by.values()].map((r) => html`<li>${avatar(r.name)}<div class="grow"><b>${r.name}</b><small>${L('عليّ', 'I owe')} ${num(r.owe)} · ${L('لي', 'Owed')} ${num(r.owed)}</small></div>${signed(r.owed - r.owe)}</li>`)}
     ${openQattas().filter((q) => q.net).map(qattaRow)}<li class="total"><b class="grow">${L('الصافي', 'Net')}</b>${signed(sum(false) - sum(true) + qnet())}</li></ul></section>`;
 }
-const account = () => html`${back('more', L('معلوماتي', 'My details'))}<form class="card" data-form="profile" novalidate>${profileFields(me())}${err}<button class="btn">${L('حفظ', 'Save')}</button></form>`;
+const account = () => html`${back('more', L('معلوماتي', 'My details'))}<form class="card" data-form="profile" novalidate>${profileFields(me())}${err}<button class="btn">${L('حفظ', 'Save')}</button></form>
+  <form class="card" data-form="password" novalidate><h2>${L('كلمة المرور', 'Password')}</h2>${pwFields()}${err}<button class="btn">${L('حفظ كلمة المرور', 'Save password')}</button></form>
+  ${window.PublicKeyCredential ? html`<section class="card"><h2>${L('البصمة أو الوجه', 'Fingerprint or face')}</h2><p class="mut small">${L('فعّلها على هذا الجهاز لتدخل دون كلمة مرور.', 'Turn it on for this device to sign in without a password.')}</p><button class="btn ghost" data-act="passkey-add">${icon('lock')} ${L('تفعيل على هذا الجهاز', 'Turn on for this device')}</button></section>` : ''}`;
 
 const PAGES = { home, pay, qattas, qatta, log, more, people, statement, account };
 export const isPage = (n) => n in PAGES;

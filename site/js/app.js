@@ -1,5 +1,5 @@
 import { L, setLang, getLang, parseAmount, digits, uid, num, cur } from './util.js';
-import { rpc, session, signInGoogle, signOut } from './api.js';
+import { rpc, session, signInGoogle, signInPassword, signInPasskey, addPasskey, setPassword, signOut } from './api.js';
 import * as V from './views.js';
 import { downloadReceipt } from './receipt.js';
 
@@ -123,11 +123,16 @@ const store = {
   get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k); } catch { /* التخزين محجوب */ } },
 };
-async function afterSession() {
+// proven: دخل للتو بكلمة المرور أو البصمة، فلا يُطلب الرقم السري مرة أخرى.
+async function afterSession(proven) {
   S.st = await rpc('state');
   if (!S.st.me) { S.st = null; return stage('register'); }
-  stage(!S.st.me.has_pin || store.get('katib-reset') ? 'setpin' : 'unlock');
+  if (!S.st.me.has_pin || store.get('katib-reset')) return stage('setpin');
+  return proven ? enter() : stage('unlock');
 }
+// كلمة المرور اختيارية: الحقلان فارغان يعنيان بلا تغيير.
+const passwordOf = (f) => { const p = String(f.get('password') || ''), p2 = String(f.get('password2') || ''); if (!p && !p2) return ''; need(p.length >= 8 && p.length <= 72, 'كلمة المرور 8 أحرف على الأقل.', 'Use at least 8 characters.'); need(p === p2, 'كلمتا المرور غير متطابقتين.', 'The two passwords do not match.'); return p; };
+async function freshSession() { const s = await session(); S.email = s.user.email; await afterSession(true); }
 async function start() {
   stage('loading');
   const failed = new URLSearchParams(location.search).has('error');
@@ -156,7 +161,18 @@ async function commit(fn, args, msg, then) {
   if (msg) toast(msg);
 }
 const FORMS = {
-  async register(f) { await rpc('save_profile', profileArgs(f)); await afterSession(); },
+  async login(f) {
+    const who = String(f.get('who') || '').trim(), pw = String(f.get('password') || '');
+    need(who && pw, 'اكتب بريدك أو معرّفك وكلمة المرور.', 'Enter your email or ID and your password.');
+    await signInPassword(who, pw); await freshSession();
+  },
+  async register(f) {
+    const pw = passwordOf(f);
+    await rpc('save_profile', profileArgs(f));
+    if (pw) await setPassword(pw).catch((e) => toast(e.message));
+    await afterSession();
+  },
+  async password(f) { const pw = passwordOf(f); need(pw, 'اكتب كلمة المرور الجديدة.', 'Enter the new password.'); await setPassword(pw); app.querySelector('[data-form=password]')?.reset(); toast(L('حُفظت كلمة المرور', 'Password saved')); },
   async setpin(f) { const p = pinOf(f); need(p === digits(f.get('pin2')), 'الرقمان غير متطابقين.', 'The two PINs do not match.'); await rpc('set_pin', { p_pin: p }); store.set('katib-reset'); await refresh(); await enter(); },
   async unlock(f) { await rpc('check_pin', { p_pin: pinOf(f) }); await enter(); },
   async profile(f) { await commit('save_profile', profileArgs(f), L('حُفظت معلوماتك', 'Details saved'), () => {}); },
@@ -216,8 +232,10 @@ async function copy(v, msg) { try { await navigator.clipboard.writeText(v); toas
 const ACTS = {
   'skip-verse': () => S.skip?.(),
   start, retry: start, close: closeSheet, share: shareLink, 'send-link': shareLink, signout: leave,
+  async 'passkey-login'() { await signInPasskey(); await freshSession(); },
+  async 'passkey-add'() { await addPasskey(); toast(L('فُعّل الدخول بالبصمة على هذا الجهاز', 'Biometric sign-in is on for this device')); },
   async google() { store.set('katib-oauth', '1'); try { await signInGoogle(); } catch (e) { store.set('katib-oauth'); throw e; } },
-  async forgot() { store.set('katib-reset', '1'); await leave(); toast(L('ادخل بحساب Google ثم اختر رقماً سرياً.', 'Sign in with Google, then choose a PIN.')); },
+  async forgot() { store.set('katib-reset', '1'); await leave(); toast(L('ادخل من جديد ثم اختر رقماً سرياً.', 'Sign in again, then choose a PIN.')); },
   sheet: (d) => openSheet(d.s, d.id),
   go: (d) => go(d.v),
   tab: (d) => { S.tab = d.v; paint(true); },

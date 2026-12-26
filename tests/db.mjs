@@ -9,7 +9,7 @@ export async function makeDb() {
   await db.exec(`
     create role anon; create role authenticated; create role service_role;
     create schema auth;
-    create table auth.users (id uuid primary key, email text unique, email_confirmed_at timestamptz, raw_app_meta_data jsonb);
+    create table auth.users (id uuid primary key, email text unique, email_confirmed_at timestamptz, raw_app_meta_data jsonb, encrypted_password text);
     create function auth.jwt() returns jsonb language sql stable as $$ select nullif(current_setting('request.jwt.claims', true), '')::jsonb $$;
     create function auth.uid() returns uuid language sql stable as $$ select (auth.jwt() ->> 'sub')::uuid $$;
     grant usage on schema auth, public to anon, authenticated, service_role;

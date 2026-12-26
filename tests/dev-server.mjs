@@ -11,17 +11,17 @@ const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
 export async function serve(port = 5173) {
   const db = await makeDb();
-  const tokenFor = async (email) => {
+  const tokenFor = async (email, method = 'oauth') => {
     let id = (await db.query('select id from auth.users where email = $1', [email])).rows[0]?.id;
     if (!id) id = await authUser(db, email);
     const now = Math.floor(Date.now() / 1000);
-    const access_token = `${b64({ alg: 'none' })}.${b64({ sub: id, exp: now + 86400, amr: [{ method: 'oauth', timestamp: now }] })}.x`;
+    const access_token = `${b64({ alg: 'none' })}.${b64({ sub: id, exp: now + 86400, amr: [{ method, timestamp: now }] })}.x`;
     return { access_token, refresh_token: access_token, token_type: 'bearer', expires_in: 86400, expires_at: now + 86400, user: { id, email, aud: 'authenticated', role: 'authenticated', created_at: new Date().toISOString() } };
   };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x'), send = (s, b, t = 'application/json') => { res.writeHead(s, { 'Content-Type': t }); res.end(typeof b === 'string' || Buffer.isBuffer(b) ? b : JSON.stringify(b)); };
     try {
-      if (url.pathname === '/auth/v1/settings') return send(200, { external: { google: true } });
+      if (url.pathname === '/auth/v1/settings') return send(200, { external: { google: true }, passkeys_enabled: false });
       if (url.pathname === '/auth/v1/authorize') {
         const email = url.searchParams.get('email') || /dev_email=([^;]+)/.exec(req.headers.cookie || '')?.[1];
         if (!email) return send(200, `<meta charset="utf-8"><form><h3>دخول تجريبي بدل Google</h3><input type="hidden" name="redirect_to" value="${url.searchParams.get('redirect_to')?.replace(/[<>"&]/g, '')}"><input name="email" type="email" value="test@example.com"><button>دخول</button></form>`, TYPES['.html']);
@@ -30,9 +30,19 @@ export async function serve(port = 5173) {
         to.searchParams.set('code', Buffer.from(decodeURIComponent(email)).toString('base64url'));
         res.writeHead(302, { Location: to.href }); return res.end();
       }
+      if (req.method === 'PUT' && url.pathname === '/auth/v1/user') {
+        let raw = ''; for await (const c of req) raw += c;
+        const { sub } = JSON.parse(Buffer.from(req.headers.authorization.split('.')[1], 'base64url'));
+        await db.query(`update auth.users set encrypted_password = extensions.crypt($2, extensions.gen_salt('bf', 6)) where id = $1`, [sub, JSON.parse(raw).password]);
+        return send(200, { id: sub, aud: 'authenticated' });
+      }
       if (req.method === 'POST') {
         let raw = ''; for await (const c of req) raw += c;
         const body = raw ? JSON.parse(raw) : {};
+        if (url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'password') {
+          const ok = (await db.query('select 1 from auth.users where email = $1 and encrypted_password = extensions.crypt($2, encrypted_password)', [body.email, body.password])).rows.length;
+          return ok ? send(200, await tokenFor(body.email, 'password')) : send(400, { error_code: 'invalid_credentials', msg: 'Invalid login credentials' });
+        }
         if (url.pathname === '/auth/v1/token') return send(200, await tokenFor(Buffer.from(body.auth_code, 'base64url').toString()));
         if (url.pathname === '/auth/v1/logout') return send(204, '');
         const fn = url.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/)?.[1];

@@ -1,7 +1,7 @@
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { L } from './util.js';
 
-const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce', detectSessionInUrl: true } });
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce', detectSessionInUrl: true, experimental: { passkey: true } } });
 
 const ERR = {
   wrong_pin: ['الرقم السري غير صحيح.', 'Incorrect PIN.'],
@@ -16,6 +16,7 @@ const ERR = {
   invalid_username: ['المعرّف من 3 إلى 30: حروف إنجليزية وأرقام ورموز بدون مسافات.', 'The ID is 3 to 30 English letters, digits or symbols, with no spaces.'],
   username_taken: ['هذا المعرّف محجوز. اختر غيره.', 'That ID is taken. Choose another.'],
   google_required: ['ادخل بحساب Google.', 'Sign in with Google.'],
+  bad_login: ['البريد أو المعرّف أو كلمة المرور غير صحيحة.', 'Wrong email, ID or password.'],
   invalid_name: ['الاسم فارغ أو فيه رموز غير مسموحة.', 'The name is empty or has symbols that are not allowed.'],
   text_too_long: ['النص أطول من المسموح.', 'The text is too long.'],
   invalid_bank_account: ['اكتب الآيبان (SA ثم 22 رقماً) أو رقم الحساب.', 'Enter the IBAN (SA then 22 digits) or the account number.'],
@@ -54,12 +55,45 @@ export async function rpc(fn, args) {
   return r.data;
 }
 export const session = async () => (await db.auth.getSession()).data.session;
-export async function signInGoogle() {
-  let enabled;
-  try { enabled = (await (await fetch(SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: SUPABASE_KEY } })).json()).external?.google; }
+async function settings() {
+  try { return await (await fetch(SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: SUPABASE_KEY } })).json(); }
   catch { throw toError(new TypeError('fetch')); }
-  if (!enabled) throw new AppError('google', L('الدخول بـ Google لم يُفعَّل بعد.', 'Google sign-in is not turned on yet.'));
+}
+export async function signInGoogle() {
+  if (!(await settings()).external?.google) throw new AppError('google', L('الدخول بـ Google لم يُفعَّل بعد.', 'Google sign-in is not turned on yet.'));
   const { error } = await db.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
   if (error) throw toError(error);
 }
+const down = (e) => e?.name === 'AuthRetryableFetchError';
+// البريد أو المعرّف. المعرّف قد يحوي @، فإن فشل كبريد جُرّب كمعرّف.
+export async function signInPassword(who, password) {
+  const byEmail = async (email) => (await db.auth.signInWithPassword({ email, password })).error;
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(who)) {
+    const e = await byEmail(who);
+    if (!e) return;
+    if (down(e)) throw toError(new TypeError('fetch'));
+  }
+  const r = await rpc('password_login', { p_username: who, p_password: password });
+  if (await byEmail(r.email)) throw toError({ message: 'bad_login' });
+}
+export async function setPassword(password) {
+  const { error } = await db.auth.updateUser({ password });
+  if (!error) return;
+  if (down(error)) throw toError(new TypeError('fetch'));
+  console.error('katib', error.message);
+  throw new AppError('password', /different/i.test(error.message) ? L('اختر كلمة مرور غير السابقة.', 'Choose a different password.')
+    : /reauth/i.test(error.message) ? L('لتغيير كلمة المرور سجّل الخروج ثم ادخل من جديد.', 'Sign out and in again to change the password.')
+    : L('تعذّر حفظ كلمة المرور. اختر كلمة أقوى.', 'Could not save the password. Choose a stronger one.'));
+}
+async function passkey(action) {
+  if (!(await settings()).passkeys_enabled) throw new AppError('passkey', L('الدخول بالبصمة لم يُفعَّل بعد.', 'Biometric sign-in is not turned on yet.'));
+  const { error } = await action();
+  if (!error) return;
+  if (down(error)) throw toError(new TypeError('fetch'));
+  console.error('katib', error.message);
+  throw new AppError('passkey', /credential_exists|already/i.test(error.code || error.message) ? L('البصمة مفعّلة على هذا الجهاز من قبل.', 'This device is already set up.')
+    : L('لم يكتمل التحقق بالبصمة أو الوجه.', 'The biometric check did not finish.'));
+}
+export const signInPasskey = () => passkey(() => db.auth.signInWithPasskey());
+export const addPasskey = () => passkey(() => db.auth.registerPasskey());
 export const signOut = () => db.auth.signOut({ scope: 'local' });

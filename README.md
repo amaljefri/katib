@@ -4,28 +4,25 @@
 
 - `site/` الموقع نفسه (ملفات ثابتة، تُنشر على GitHub Pages دون بناء).
 - `supabase/migrations/` قاعدة البيانات وكل قواعد الحماية.
-- `supabase/functions/` إرسال رسائل SMS.
 - `tests/` الاختبارات.
 
 ## التجربة على الجهاز
-`npm ci` ثم `npm run dev` ثم افتح http://localhost:5173 . رمز الدخول 123456، والبيانات مؤقتة تُمسح عند الإيقاف.
+`npm ci` ثم `npm run dev` ثم افتح http://localhost:5173 . الدخول بـ Google محاكى محلياً (اكتب أي بريد)، والبيانات مؤقتة تُمسح عند الإيقاف.
 
 ## كيف يُمنع التلاعب
+- الدخول بحساب Google أول مرة، ثم يختار المستخدم معرّفاً ثابتاً لا يتكرر (3 إلى 30: حروف إنجليزية وأرقام ورموز). وبعدها يدخل بالبريد أو المعرّف مع كلمة المرور، أو بالبصمة والوجه.
 - المتصفح لا يصل إلى أي جدول. كل عملية تمر بدالة في قاعدة البيانات تتحقق من صاحبها.
 - الدين لا يُسجَّل إلا بموافقة الدائن، ولا ينقص إلا بعد أن يؤكد استلام السداد.
-- العمليات المالية تتطلب الرقم السري، ويُقفل 15 دقيقة بعد 5 محاولات خاطئة.
+- العمليات المالية تتطلب الرقم السري، ويُقفل 15 دقيقة بعد 5 محاولات خاطئة، وكذلك الدخول بالمعرّف.
 - سجل العمليات والمبالغ لا يمكن تعديلها ولا حذفها. الإلغاء يظهر كإلغاء.
 
 ## الإعداد (مرة واحدة)
-1. في Supabase افتح SQL Editor وشغّل `supabase/migrations/0001_katib.sql`.
-2. من Authentication ثم Sign In / Providers فعّل Phone واختر مزوّد الرسائل. للتجربة المجانية أضف أرقاماً تجريبية برموز ثابتة.
-3. إن اختلف المشروع فعدّل `site/js/config.js` (العنوان والمفتاح العام فقط).
-4. ارفع المستودع إلى GitHub، ومن Settings ثم Pages اختر المصدر GitHub Actions.
-
-## رسائل SMS لكل عملية
-1. انشر الدالتين: `supabase functions deploy sms-worker` و`supabase functions deploy send-otp`.
-2. أضف الأسرار في Supabase (Edge Functions ثم Secrets): `SMS_PROVIDER` ‏(`taqnyat` أو `twilio`)، `SMS_SENDER`، `KATIB_SMS_SECRET` (نص عشوائي طويل)، ثم `TAQNYAT_TOKEN` أو `TWILIO_ACCOUNT_SID` و`TWILIO_AUTH_TOKEN`.
-3. عدّل القيم في `supabase/enable-sms.sql` وشغّله.
-4. مع تقنيات: من Authentication ثم Hooks فعّل Send SMS Hook على `send-otp` وضع سره في `SEND_SMS_HOOK_SECRET`.
+1. في Supabase SQL Editor شغّل ملفات `supabase/migrations/` بالترتيب.
+2. في Google Cloud Console أنشئ OAuth Client من نوع Web، وعنوان العودة `https://<project-ref>.supabase.co/auth/v1/callback`.
+3. في Supabase من Authentication ثم Providers فعّل Google وضع Client ID و Client Secret. واترك Email مفعّلاً لكلمة المرور.
+4. من Authentication ثم URL Configuration اجعل Site URL وRedirect URL عنوان الموقع.
+5. للبصمة: من Authentication ثم Passkeys فعّلها، وضع RP ID نطاق الموقع (مثل `amaljefri.github.io`) وOrigin عنوانه بـ https. تغيير RP ID لاحقاً يبطل البصمات المسجلة.
+6. إن اختلف المشروع فعدّل `site/js/config.js` (العنوان والمفتاح العام فقط).
+7. ارفع المستودع إلى GitHub، ومن Settings ثم Pages اختر المصدر GitHub Actions.
 
 الخطوط Amiri وTajawal برخصة OFL، والأيقونات Lucide برخصة ISC.

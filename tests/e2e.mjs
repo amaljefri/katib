@@ -21,6 +21,7 @@ async function user(username, first, last, bank) {
   await p.fill('#username', username); await p.fill('#first', first); await p.fill('#last', last);
   if (bank) { await p.fill('#bank_account', bank); await p.selectOption('#bank_name', 'مصرف الراجحي'); }
   if (first === 'أحمد') await shot(p, '03-register');
+  if (first !== 'خالد') { await p.fill('#password', 'Secret-' + username); await p.fill('#password2', 'Secret-' + username); }
   await p.click('.btn:text-is("متابعة")'); await p.fill('#pin', '2580'); await p.fill('#pin2', '2580'); await p.click('.btn:text-is("متابعة")');
   await p.waitForSelector('.nav');
   assert.ok(!p.url().includes('code='), p.url());
@@ -70,6 +71,17 @@ await a.click('.nav .mid'); await a.waitForSelector('dialog[open]'); await a.goB
 await a.reload(); await a.click('.land'); await a.click('text=ابدأ'); await a.fill('#pin', '2580'); await a.waitForSelector('.nav');
 // نسيان الرقم السري: رمز جديد ثم رقم جديد
 await k.click('.nav >> text=المزيد'); await k.click('text=تغيير الرقم السري'); await k.click('text=الدخول بحساب Google'); await k.fill('#pin', '7391'); await k.fill('#pin2', '7391'); await k.click('.btn:text-is("متابعة")'); await k.waitForSelector('.nav');
+// الدخول بكلمة المرور: بالمعرّف ثم بالبريد، دون طلب الرقم السري
+const signOut = async (p) => { await p.click('.nav >> text=المزيد'); await p.click('text=تسجيل الخروج'); await p.waitForSelector('#who'); };
+const login = async (p, who, pw) => { await p.fill('#who', who); await p.fill('#password', pw); await p.click('.btn:text-is("دخول")'); };
+await signOut(s); await login(s, 'Sara', 'wrong-pass'); await s.waitForSelector('text=غير صحيحة'); await shot(s, '21-bad-login');
+await login(s, 'Sara', 'Secret-sara'); await s.waitForSelector('.nav');
+await signOut(s); await login(s, 'sara@example.com', 'Secret-sara'); await s.waitForSelector('.nav');
+// تغيير كلمة المرور من معلوماتي
+await s.click('.nav >> text=المزيد'); await s.click('text=معلوماتي'); await s.fill('#password', 'Newpass-123'); await s.fill('#password2', 'Newpass-124'); await s.click('text=حفظ كلمة المرور'); await s.waitForSelector('text=غير متطابقتين');
+await s.fill('#password2', 'Newpass-123'); await s.click('text=حفظ كلمة المرور'); await s.waitForSelector('text=حُفظت كلمة المرور'); await shot(s, '22-account');
+await s.click('text=تفعيل على هذا الجهاز'); await s.waitForSelector('text=لم يُفعَّل بعد');
+await signOut(s); await login(s, 'sara', 'Newpass-123'); await s.waitForSelector('.nav');
 // لا تمرير أفقي في أي صفحة وبأصغر مقاس
 await a.setViewportSize({ width: 320, height: 640 });
 for (const lang of ['ar', 'en']) {

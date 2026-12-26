@@ -16,6 +16,9 @@ alter table katib.profiles drop column phone;
 alter table katib.profiles add column username text not null unique check (username ~ '^[!-~]{3,30}$' and username = lower(username));
 alter table katib.profiles add column email text not null;
 
+alter table katib.profiles add column login_fails int not null default 0;
+alter table katib.profiles add column login_locked_until timestamptz;
+
 alter table katib.people drop column phone;
 alter table katib.people alter column addressee set not null;
 alter table katib.people add unique (requester, addressee);
@@ -96,9 +99,9 @@ begin
   if p_pin !~ '^[0-9]{4}$' or p_pin is null then raise exception 'invalid_pin_format'; end if;
   if p_pin ~ '^(.)\1{3}$' or p_pin in ('1234', '4321', '0123') then raise exception 'weak_pin'; end if;
   if exists (select 1 from katib.pins where user_id = v) then
-    -- إعادة التعيين مسموحة فقط خلال ١٥ دقيقة من الدخول بـ Google
+    -- إعادة التعيين مسموحة فقط خلال ١٥ دقيقة من دخول جديد بـ Google أو كلمة المرور أو البصمة
     select max((a ->> 'timestamp')::bigint) into v_at
-    from jsonb_array_elements(coalesce(auth.jwt() -> 'amr', '[]'::jsonb)) a where a ->> 'method' = 'oauth';
+    from jsonb_array_elements(coalesce(auth.jwt() -> 'amr', '[]'::jsonb)) a where a ->> 'method' in ('oauth', 'password', 'passkey', 'webauthn');
     if v_at is null or v_at < extract(epoch from now()) - 900 then raise exception 'reauth_needed'; end if;
   end if;
   insert into katib.pins (user_id, hash) values (v, extensions.crypt(p_pin, extensions.gen_salt('bf', 10)))
@@ -215,6 +218,24 @@ begin
       from katib.settlements s where s.qatta_id = q.id));
 end $$;
 
+-- الدخول بالمعرّف: يُعاد البريد فقط لمن يعرف كلمة المرور، ثم يُنشئ المتصفح الجلسة به.
+create function public.kt_password_login(p_username text, p_password text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare r record;
+begin
+  select p.id, p.login_fails, p.login_locked_until, u.email, u.encrypted_password into r
+  from katib.profiles p join auth.users u on u.id = p.id
+  where p.username = lower(btrim(coalesce(p_username, ''))) for update of p;
+  if not found or coalesce(r.encrypted_password, '') = '' then return katib.fail('bad_login'); end if;
+  if r.login_locked_until > now() then return katib.fail('locked'); end if;
+  if p_password is not null and extensions.crypt(p_password, r.encrypted_password) = r.encrypted_password then
+    update katib.profiles set login_fails = 0, login_locked_until = null where id = r.id;
+    return jsonb_build_object('ok', true, 'email', r.email);
+  end if;
+  update katib.profiles set login_fails = case when r.login_fails >= 4 then 0 else r.login_fails + 1 end,
+    login_locked_until = case when r.login_fails >= 4 then now() + interval '15 minutes' end where id = r.id;
+  return katib.fail(case when r.login_fails >= 4 then 'locked' else 'bad_login' end);
+end $$;
+
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig, n.nspname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
            where n.nspname = 'katib' or (n.nspname = 'public' and p.proname like 'kt\_%') loop
@@ -222,3 +243,4 @@ do $$ declare f record; begin
     if f.nspname = 'public' then execute format('grant execute on function %s to authenticated', f.sig); end if;
   end loop;
 end $$;
+grant execute on function public.kt_password_login(text, text) to anon;

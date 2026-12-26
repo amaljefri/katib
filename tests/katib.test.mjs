@@ -30,7 +30,7 @@ test('المتصفح لا يصل إلى الجداول ولا إلى الدوا�
 
 test('لا تبقى دالة kt_ متاحة للزائر', async () => {
   const { rows } = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where p.proname like 'kt\\_%' and has_function_privilege('anon', p.oid, 'execute')`);
+    where p.proname like 'kt\\_%' and p.proname <> 'kt_password_login' and has_function_privilege('anon', p.oid, 'execute')`);
   assert.deepEqual(rows, []);
 });
 
@@ -52,7 +52,7 @@ test('الرقم السري: قفل بعد ٥ محاولات، وإعادة ال
   const now = Math.floor(Date.now() / 1000);
   await fails(call(u, 'kt_set_pin', { p_pin: '7391' }, { otpAt: now - 3600 }), 'reauth_needed');
   await fails(call(u, 'kt_set_pin', { p_pin: '1111' }, { otpAt: now }), 'weak_pin');
-  await fails(call(u, 'kt_set_pin', { p_pin: '7391' }, { otpAt: now, method: 'password' }), 'reauth_needed');
+  await fails(call(u, 'kt_set_pin', { p_pin: '7391' }, { otpAt: now, method: 'token_refresh' }), 'reauth_needed');
   await call(u, 'kt_set_pin', { p_pin: '7391' }, { otpAt: now });
   assert.equal((await call(u, 'kt_check_pin', { p_pin: '7391' })).ok, true);
 });
@@ -177,4 +177,16 @@ test('الحساب يتطلب Google ببريد موثّق', async () => {
     const id = await authUser(db, `${uuid()}@example.com`, o);
     await fails(call(id, 'kt_save_profile', { p_first: 'أ', p_last: 'ب', p_username: 'zzz' }), 'google_required');
   }
+});
+
+test('الدخول بالمعرّف وكلمة المرور: البريد لا يُعطى إلا بكلمة صحيحة، وقفل بعد ٥ محاولات', async () => {
+  const id = await newUser(db, 'fahad', 'فهد', 'العلي', null);
+  const login = (p_username, p_password) => rpc(db, null, 'kt_password_login', { p_username, p_password }, { role: 'anon' });
+  assert.equal((await login('fahad', 'Secret-123')).error, 'bad_login'); // لم يضع كلمة مرور بعد
+  await db.query(`update auth.users set encrypted_password = extensions.crypt('Secret-123', extensions.gen_salt('bf', 6)) where id = $1`, [id]);
+  assert.deepEqual(await login(' FAHAD ', 'Secret-123'), { ok: true, email: 'fahad@example.com' });
+  assert.deepEqual(await login('nobody', 'Secret-123'), { ok: false, error: 'bad_login' });
+  for (let i = 0; i < 4; i++) assert.equal((await login('fahad', 'wrong')).error, 'bad_login');
+  assert.equal((await login('fahad', 'wrong')).error, 'locked');
+  assert.deepEqual(await login('fahad', 'Secret-123'), { ok: false, error: 'locked' });
 });
