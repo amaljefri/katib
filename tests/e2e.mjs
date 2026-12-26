@@ -24,6 +24,12 @@ async function user(username, first, last, bank) {
   if (first !== 'خالد') { await p.fill('#password', 'Secret-' + username); await p.fill('#password2', 'Secret-' + username); }
   await p.click('.btn:text-is("متابعة")'); await p.fill('#pin', '2580'); await p.fill('#pin2', '2580'); await p.click('.btn:text-is("متابعة")');
   await p.waitForSelector('.nav');
+  // جولة أول دخول: سبع خطوات، ثم لا تعود
+  await p.waitForSelector('#tour .tip');
+  if (first === 'خالد') await p.click('#tour >> text=تخطي');
+  else for (let n = 1; n <= 7; n++) { await p.waitForSelector(`#tour >> text="${n} من 7"`); if (first === 'أحمد' && [1, 4, 7].includes(n)) await shot(p, '03-tour-' + n);
+    const box = await p.locator('.tip').boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= 390); await p.click('#tour >> text="حسناً"'); }
+  await p.waitForSelector('#tour', { state: 'detached' });
   assert.ok(!p.url().includes('code='), p.url());
   return p;
 }
@@ -37,24 +43,36 @@ const s = await user('sara', 'سارة', 'الحربي', 'SA44200000012345678912
 const k = await user('khalid', 'خالد', 'القحطاني');
 
 // إضافة شخص وموافقته
-await a.click('text=المزيد'); await a.click('text=الأشخاص المضافون'); await a.click('.btn:has-text("إضافة شخص")'); await a.fill('dialog #find', 'Sara'); await a.click('dialog button:text-is("بحث")'); await a.waitForSelector('dialog >> text=سارة الحربي'); await shot(a, '05b-found'); await a.click('text=إرسال الدعوة'); await a.click('dialog >> text=تم'); await shot(a, '05-people');
+await a.click('.top [aria-label="إضافة شخص"]'); await a.fill('dialog #find', 'Sara'); await a.click('dialog button:text-is("بحث")'); await a.waitForSelector('dialog >> text=سارة الحربي'); await shot(a, '05b-found'); await a.click('text=إرسال الدعوة'); await a.click('text=أرسل له الرابط'); const shared = await a.evaluate(() => navigator.clipboard.readText()); assert.match(shared, /موقع لتسجيل الديون/); assert.ok(!shared.includes('ahmed')); await a.click('dialog >> text=تم'); await a.goto(URL_ + '#/people'); await shot(a, '05-people');
 await reload(s); await shot(s, '06-inbox'); await s.click('.wait .btn:text-is("قبول")'); await s.waitForSelector('.wait', { state: 'detached' });
 await reload(a);
 // طلب دين وقبوله وسداده
-await a.click('.nav .mid'); await shot(a, '07-add'); await a.click('dialog >> text=طلب دين'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '٣٠٠٫٥'); await a.fill('#note', 'غداء'); await shot(a, '08-debt');
+await a.click('.nav .mid'); await shot(a, '07-add'); assert.ok(await a.isChecked('dialog [value=claim]')); await a.click('dialog .seg label:has-text("تسجيل دين")'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '٣٠٠٫٥'); await a.fill('#note', 'غداء'); await shot(a, '08-debt');
 await a.click('text=إرسال الطلب'); await a.waitForSelector('dialog', { state: 'hidden' });
 await reload(s); await s.click('.wait >> text=الرد'); await s.fill('dialog #pin', '1111'); await s.click('text=قبول وتسجيل الدين'); await s.waitForSelector('dialog .err:has-text("غير صحيح")'); await shot(s, '09-wrong-pin'); await pinOk(s, 'قبول وتسجيل الدين');
 assert.match(await s.textContent('.sums'), /300\.50/);
 await a.click('.nav >> text=السداد'); await reload(a); await a.click('.list >> text=سداد'); await a.fill('#amount', '100'); await shot(a, '10-repay'); await a.click('dialog .bank'); await pinOk(a, 'تسجيل السداد');
 assert.equal(await a.evaluate(() => navigator.clipboard.readText()), 'SA4420000001234567891234');
 await reload(s); await s.click('.wait >> text=تأكيد'); await pinOk(s, 'نعم، استلمته'); assert.match(await s.textContent('.sums'), /200\.50/);
+// مطالبة مبلغ: تُسجَّل على سارة بعد موافقتها
+await a.click('.nav .mid'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '80'); await shot(a, '08-claim'); await a.click('text=إرسال المطالبة'); await a.waitForSelector('dialog', { state: 'hidden' });
+await reload(s); await s.waitForSelector('.wait >> text=يطالبك بمبلغ'); await s.click('.wait >> text=الرد'); await shot(s, '09-claim-reply'); await pinOk(s, 'قبول وتسجيل الدين'); assert.equal(await s.textContent('.sums .neg'), '80');
+await a.click('.nav >> text=حسابي'); await reload(a); assert.equal(await a.textContent('.sums .pos'), '80');
 // قطة
-await a.click('.nav >> text=القَطة'); await a.click('text=قَطة جديدة'); await a.fill('#name', 'رحلة أبها'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#others', 'khalid'); await a.click('dialog .chip:has-text("أشخاص أحددهم")'); await shot(a, '11-new-qatta'); await a.click('text=إنشاء القَطة');
+await a.click('.nav >> text=القَطة'); await a.click('text=قَطة جديدة'); await a.fill('#name', 'رحلة'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#others', 'khalid'); await a.click('dialog .chip:has-text("أشخاص أحددهم")'); await shot(a, '11-new-qatta'); await a.click('text=إنشاء القَطة');
 await a.waitForSelector('.hero'); assert.match(a.url(), /#\/qatta\//);
 for (const p of [s, k]) { await reload(p); await p.click('.wait .btn:text-is("قبول")'); await p.waitForSelector('.hero'); assert.equal(await p.locator('.btn:has-text("تسجيلة")').count(), 0); }
 await reload(a);
 const entry = async (p, amt, pick, payer, only) => { await p.click('.acts .btn:has-text("تسجيلة")'); await p.fill('#amount', amt); if (pick[0] === '#') await p.fill('#reason', pick.slice(1)); else await p.click(`.reasons label:has-text("${pick}")`); if (payer) await p.click(`fieldset:has-text("من دفعها") .chip:has-text("${payer}")`); if (only) { await p.click('text=تحديد الكل أو إلغاؤه'); await p.click(`fieldset:has-text("على من") .chip:has-text("${only}")`); } if (amt === '450') await shot(p, '12-entry'); await p.click('dialog .btn:text-is("تسجيل")'); await p.waitForSelector('dialog', { state: 'hidden' }); };
 await entry(a, '450', 'سكن'); await entry(a, '100', 'بنزين', 'سارة'); await entry(a, '75.25', '#تذكرة التلفريك', null, 'خالد');
+// تقسيم بالنسبة: تحديد شخص يقسم الباقي، وتحديد الجميع يعيد الأقدم إلى الحساب التلقائي
+await a.click('.acts .btn:has-text("تسجيلة")'); await a.fill('#amount', '200'); await a.click('.reasons label:has-text("مطعم")'); await a.click('.seg label:has-text("بالنسبة")');
+const pct = (n) => a.locator(`.pct:has-text("${n}") input`), vals = async () => [await pct('أنا').inputValue(), await pct('سارة').inputValue(), await pct('خالد').inputValue()];
+await pct('أنا').fill('٥٠'); assert.deepEqual(await vals(), ['٥٠', '25', '25']); await shot(a, '12-percent');
+await pct('سارة').fill('30'); assert.deepEqual(await vals(), ['٥٠', '30', '20']); await pct('خالد').fill('40'); assert.deepEqual(await vals(), ['30', '30', '40']);
+await pct('خالد').fill('90'); await a.click('dialog .btn:text-is("تسجيل")'); await a.waitForSelector('dialog .err:has-text("100%")'); await pct('خالد').fill('40');
+await a.click('dialog .btn:text-is("تسجيل")'); await a.waitForSelector('dialog', { state: 'hidden' });
+await a.click('.list .row:has-text("مطعم")'); await a.waitForSelector('dialog >> text=40%'); assert.match(await a.textContent('dialog'), /80/); await shot(a, '12-percent-info'); await a.click('dialog >> text=إلغاء التسجيلة'); await pinOk(a, 'إلغاء التسجيلة');
 await a.click('[aria-label="إعدادات القَطة"]'); await a.click('dialog .chip:has-text("سارة")'); await shot(a, '13-settings'); await a.click('dialog .btn:text-is("حفظ")'); await a.waitForSelector('dialog', { state: 'hidden' });
 await reload(s); await entry(s, '60', 'قهوة');
 await reload(a); await shot(a, '14-qatta'); if (OUT) await a.screenshot({ path: `${OUT}/14-qatta-full.png`, fullPage: true });
@@ -62,13 +80,17 @@ await reload(a); await shot(a, '14-qatta'); if (OUT) await a.screenshot({ path: 
 await reload(k); await shot(k, '15-qatta-owe'); await k.click('.btn:has-text("تسديد")'); await shot(k, '16-settle'); await pinOk(k, 'تسجيل التحويل');
 await reload(a); await a.click('.wait .btn'); await pinOk(a, 'نعم، استلمته');
 // التنزيل
-const [dl] = await Promise.all([a.waitForEvent('download'), a.click('text=تنزيل السجل')]); assert.match(dl.suggestedFilename(), /رحلة أبها\.pdf$/); if (OUT) await dl.saveAs(`${OUT}/receipt.pdf`);
+const [dl] = await Promise.all([a.waitForEvent('download'), a.click('text=تنزيل السجل')]); assert.match(dl.suggestedFilename(), /رحلة\.pdf$/); if (OUT) await dl.saveAs(`${OUT}/receipt.pdf`);
 // الرئيسية والسجل والرجوع
 await a.click('.nav >> text=حسابي'); await a.waitForTimeout(400); await shot(a, '17-home'); if (OUT) await a.screenshot({ path: `${OUT}/17-home-full.png`, fullPage: true });
-await a.click('.top .round'); await a.waitForTimeout(400); await shot(a, '18-log'); await a.goBack(); await a.waitForSelector('.sums');
+await a.click('.top .bell'); await a.waitForTimeout(400); await shot(a, '18-log'); await a.goBack(); await a.waitForSelector('.sums');
 await a.click('.nav .mid'); await a.waitForSelector('dialog[open]'); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' }); await a.waitForSelector('.sums');
 // إعادة فتح الموقع: الآية ثم الرقم السري
 await a.reload(); await a.click('.land'); await a.click('text=ابدأ'); await a.fill('#pin', '2580'); await a.waitForSelector('.nav');
+// إيقاف طلبات الإضافة ثم تشغيلها
+await k.click('.nav >> text=المزيد'); assert.equal(await k.getAttribute('[role=switch]', 'aria-checked'), 'true'); await k.click('[role=switch]'); await k.waitForSelector('[role=switch][aria-checked=false]'); await shot(k, '23-more');
+await a.click('.top [aria-label="إضافة شخص"]'); await a.fill('dialog #find', 'khalid'); await a.click('dialog button:text-is("بحث")'); await a.waitForSelector('dialog .err:has-text("أوقف")'); await a.click('dialog >> text=إلغاء'); await a.waitForSelector('dialog', { state: 'hidden' });
+await k.click('[role=switch]'); await k.waitForSelector('[role=switch][aria-checked=true]');
 // نسيان الرقم السري: رمز جديد ثم رقم جديد
 await k.click('.nav >> text=المزيد'); await k.click('text=تغيير الرقم السري'); await k.click('text=الدخول بحساب Google'); await k.fill('#pin', '7391'); await k.fill('#pin2', '7391'); await k.click('.btn:text-is("متابعة")'); await k.waitForSelector('.nav');
 // الدخول بكلمة المرور: بالمعرّف ثم بالبريد، دون طلب الرقم السري

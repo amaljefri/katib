@@ -2,6 +2,7 @@ import { L, setLang, getLang, parseAmount, digits, uid, num, cur } from './util.
 import { rpc, session, signInGoogle, signInPassword, signInPasskey, addPasskey, setPassword, signOut } from './api.js';
 import * as V from './views.js';
 import { downloadReceipt } from './receipt.js';
+import { startTour, endTour, tourOn } from './tour.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app'), dlg = $('#sheet');
@@ -42,6 +43,7 @@ function readRoute() {
 }
 async function route() {
   if (S.stage !== 'in') return;
+  endTour();
   const from = S.route;
   S.route = readRoute();
   S.fail = '';
@@ -78,7 +80,7 @@ function playVerse() {
 
 // ───────────── النوافذ السفلية ─────────────
 function openSheet(name, arg = null) {
-  S.sheet = name; S.arg = arg; S.reqId = uid();
+  S.sheet = name; S.arg = arg; S.reqId = uid(); S.fixed = [];
   S.inQatta = name === 'qatta-invite' ? new Set(S.q.members.filter((m) => m.status !== 'left').map((m) => m.username)) : null;
   dlg.innerHTML = String(V.SHEETS[name]());
   dlg.scrollTop = 0;
@@ -118,6 +120,14 @@ async function enter() {
   shown = '';
   show('fwd');
   if (S.route.name === 'qatta') await loadQatta();
+  else if (S.route.name === 'home') setTimeout(() => tour(), 500);
+}
+// الجولة تظهر مرة واحدة لكل حساب على الجهاز، وتُعاد من «المزيد».
+function tour(again) {
+  const key = 'katib-tour-' + S.st?.me?.id;
+  let seen; try { seen = localStorage.getItem(key); } catch { seen = S.toured; }
+  if (S.stage !== 'in' || S.route.name !== 'home' || dlg.open || (seen && !again)) return;
+  startTour(app, () => { S.toured = 1; try { localStorage.setItem(key, '1'); } catch { /* التخزين محجوب */ } });
 }
 const store = {
   get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
@@ -178,7 +188,13 @@ const FORMS = {
   async profile(f) { await commit('save_profile', profileArgs(f), L('حُفظت معلوماتك', 'Details saved'), () => {}); },
   async 'find-person'(f) { S.found = await rpc('find_user', { p_username: idOf(f.get('username')) }); openSheet('found'); },
   async 'add-person'(f) { await commit('invite_person', { p_username: f.get('username') }, null, () => openSheet('invited')); },
-  async 'new-debt'(f) { need(f.get('who'), 'اختر الدائن.', 'Choose the lender.'); S.tab = 'owe'; await commit('request_debt', { p_id: S.reqId, p_creditor: f.get('who'), p_amount: amountOf(f), p_days: daysOf(f), p_note: f.get('note') }, L('أُرسل الطلب بانتظار الرد', 'Request sent')); },
+  async 'new-debt'(f) { 
+    const claim = f.get('type') === 'claim', to = f.get('who');
+    need(to, 'اختر الشخص.', 'Choose the person.');
+    const args = { p_id: S.reqId, [claim ? 'p_debtor' : 'p_creditor']: to, p_amount: amountOf(f), p_days: daysOf(f), p_note: f.get('note') };
+    S.tab = claim ? 'owed' : 'owe';
+    await commit(claim ? 'claim_debt' : 'request_debt', args, claim ? L('أُرسلت المطالبة بانتظار موافقته', 'Claim sent') : L('أُرسل الطلب بانتظار الرد', 'Request sent'));
+  },
   async respond(f, v) { await commit('respond_debt', { p_debt: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('سُجّل الدين', 'Debt recorded') : L('رفضت الطلب', 'Request rejected')); },
   async repay(f) { await commit('pay_debt', { p_id: S.reqId, p_debt: S.arg, p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل السداد بانتظار التأكيد', 'Recorded, awaiting confirmation')); },
   async confirm(f, v) { await commit('respond_payment', { p_payment: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('تأكد السداد', 'Repayment confirmed') : L('سُجّل أنه لم يصلك', 'Marked as not received')); },
@@ -194,7 +210,8 @@ const FORMS = {
   async entry(f) {
     need(f.get('icon') || f.get('reason').trim(), 'اختر رمزاً أو اكتب السبب.', 'Pick a symbol or write the reason.');
     need(f.getAll('split').length, 'اختر شخصاً واحداً على الأقل.', 'Choose at least one person.');
-    await commit('add_entry', { p_id: S.reqId, p_qatta: S.q.id, p_amount: amountOf(f), p_payer: f.get('payer'), p_split: f.getAll('split'), p_icon: f.get('icon'), p_reason: f.get('reason') }, L('سُجّلت في القَطة', 'Entry recorded'));
+    const pct = f.get('how') === 'pct' ? percents(f) : null; need(!pct || pct.ok, 'مجموع النسب يجب أن يكون 100%، ولكل شخص نسبة.', 'Percentages must add up to 100%, with a share for everyone.');
+    await commit('add_entry_split', { p_id: S.reqId, p_qatta: S.q.id, p_amount: amountOf(f), p_payer: f.get('payer'), p_split: f.getAll('split'), p_percents: pct && pct.rows.map((r) => r.set), p_icon: f.get('icon'), p_reason: f.get('reason') }, L('سُجّلت في القَطة', 'Entry recorded'));
   },
   async void(f) { await commit('void_entry', { p_entry: S.arg, p_pin: pinOf(f) }, L('أُلغيت التسجيلة', 'Entry voided')); },
   async settle(f) { need(f.get('to'), 'اختر المستلم.', 'Choose the receiver.'); await commit('settle', { p_id: S.reqId, p_qatta: S.q.id, p_to: f.get('to'), p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل التحويل بانتظار التأكيد', 'Recorded, awaiting confirmation')); },
@@ -214,17 +231,51 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('input', (e) => {
   const form = e.target.closest('form'); if (!form) return;
   if (form.dataset.form === 'unlock' && digits(e.target.value).length === 4) form.requestSubmit();
-  if (form.dataset.form === 'entry') preview();
+  if (form.dataset.form === 'entry') {
+    // آخر نسبة كُتبت تبقى. إن لم يبقَ من يأخذ الباقي عاد أقدم من حُددت نسبته إلى الحساب التلقائي.
+    const u = e.target.name === 'pct' && e.target.closest('.pct').dataset.u;
+    if (u) { S.fixed = S.fixed.filter((x) => x !== u); if (e.target.value.trim()) S.fixed.push(u); }
+    preview();
+  }
   if (e.target.name === 'to') { form.amount.value = num(+e.target.dataset.amount).replace(/,/g, ''); $('#settle-bank').innerHTML = String(V.bankBox(S.q.members.find((m) => m.user === e.target.value))); }
 });
+// نسب التقسيم بأجزاء من مئة من الواحد بالمئة (30% = 3000)، كما يحسبها الخادم.
+function percents(f) {
+  const ids = f.getAll('split'), a = parseAmount(f.get('amount')) || 0;
+  S.fixed = S.fixed.filter((u) => ids.includes(u));
+  if (S.fixed.length && S.fixed.length === ids.length) S.fixed.shift();
+  const rows = ids.map((u) => {
+    const v = digits(dlg.querySelector(`.pct[data-u="${u}"] input`).value).replace(/[٫,]/g, '.').trim();
+    return { u, set: !S.fixed.includes(u) ? null : /^\d{1,3}(\.\d{0,2})?$/.test(v) ? Math.round(parseFloat(v) * 100) : NaN };
+  });
+  const auto = rows.filter((r) => r.set === null).sort((x, y) => (x.u < y.u ? -1 : 1)), rest = 1e4 - rows.reduce((t, r) => t + (r.set || 0), 0);
+  let left = a;
+  for (const r of rows) if (r.set !== null) { r.pct = r.set; r.amount = Math.floor(a * r.set / 1e4); left -= r.amount; }
+  auto.forEach((r, i) => { r.pct = Math.max(0, Math.round(rest / auto.length)); r.amount = Math.max(0, Math.floor(left / auto.length) + (i < left % auto.length ? 1 : 0)); });
+  return { rows, ok: rest > 0 && rows.every((r) => r.set === null || r.set > 0), rest };
+}
 function preview() {
   const f = new FormData($('form', dlg)), a = parseAmount(f.get('amount')), n = f.getAll('split').length, el = $('#per');
+  if (f.get('how') === 'pct' && n) {
+    const p = percents(f);
+    for (const box of dlg.querySelectorAll('.pct')) {
+      const r = p.rows.find((x) => x.u === box.dataset.u), input = $('input', box);
+      box.hidden = !r; if (!r) { input.value = ''; continue; }
+      box.classList.toggle('auto', r.set === null);
+      if (r.set === null && input !== document.activeElement) input.value = r.pct / 100;
+      $('small', box).textContent = a && p.ok ? `${num(r.amount)} ${cur()}` : '';
+    }
+    el.classList.toggle('neg', !p.ok);
+    el.textContent = !p.ok ? L('عدّل النسب: مجموعها 100% ولكل شخص نسبة.', 'Adjust: they must total 100%, with a share for everyone.') : S.fixed.length ? L('الباقي مقسوم بالتساوي على من لم تحدد نسبته.', 'The rest is split evenly between the others.') : L('اكتب نسبة أي شخص، ويتقسم الباقي على الآخرين.', 'Type anyone’s percentage and the rest is shared out.');
+    return;
+  }
+  el.classList.remove('neg');
   el.textContent = !n ? L('لم تختر أحداً.', 'Nobody selected.') : !a ? L(`تُقسم على ${n}`, `Split by ${n}`) : n === 1 ? L('محسوبة كاملة على شخص واحد', 'Charged fully to one person') : L(`على كل واحد ${num(Math.ceil(a / n))} ${cur()} تقريباً`, `About ${num(Math.ceil(a / n))} ${cur()} each`);
 }
 
 // ───────────── الأزرار ─────────────
 async function shareLink() {
-  const url = location.href.split('#')[0], text = L(`أضفني في كاتب لتسجيل الديون والقَطة، معرّفي: ${S.st.me.username}`, `Add me on Katib for shared debts. My ID: ${S.st.me.username}`);
+  const url = location.href.split('#')[0], text = L('كاتب: موقع لتسجيل الديون والقَطة بين الأصحاب. سجّل ما لك وما عليك بموافقة الطرفين، وقسّم مصاريفكم المشتركة ويحسب لكم من يحوّل لمن، ويصلكم تنبيه بكل عملية على الإيميل.', 'Katib records debts and shared costs between friends. Both sides approve every debt, group costs are split for you, and each operation is emailed to you.');
   if (navigator.share) { try { await navigator.share({ title: 'كاتب', text, url }); } catch { /* أغلق نافذة المشاركة */ } }
   else await copy(text + ' ' + url, L('نُسخ الرابط', 'Link copied'));
 }
@@ -238,6 +289,8 @@ const ACTS = {
   async forgot() { store.set('katib-reset', '1'); await leave(); toast(L('ادخل من جديد ثم اختر رقماً سرياً.', 'Sign in again, then choose a PIN.')); },
   sheet: (d) => openSheet(d.s, d.id),
   go: (d) => go(d.v),
+  adds: () => { const on = !S.st.me.adds; return commit('set_adds', { p_on: on }, on ? L('طلبات الإضافة تعمل', 'Add requests are on') : L('أوقفت طلبات الإضافة', 'Add requests are off'), () => {}); },
+  tour: () => { go('home'); setTimeout(() => tour(true), 500); },
   tab: (d) => { S.tab = d.v; paint(true); },
   lang: (d) => { setLang(d.v); show(); },
   copy: (d) => copy(d.v, L('تم النسخ', 'Copied')),
@@ -258,12 +311,12 @@ document.addEventListener('click', (e) => {
 });
 
 // ───────────── التحديث التلقائي والقفل ─────────────
-async function tick() { if (S.stage === 'in' && !S.busy && !dlg.open && !document.hidden) { try { await refresh(); paint(true); } catch (e) { if (e.code === 'no_session') problem(e); } } }
+async function tick() { if (S.stage === 'in' && !S.busy && !dlg.open && !tourOn() && !document.hidden) { try { await refresh(); paint(true); } catch (e) { if (e.code === 'no_session') problem(e); } } }
 setInterval(tick, 20000);
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (S.stage === 'in' && hiddenAt && Date.now() - hiddenAt > 5 * 60e3) { hideSheet(); stage('unlock'); } else tick();
+  if (S.stage === 'in' && hiddenAt && Date.now() - hiddenAt > 5 * 60e3) { endTour(); hideSheet(); stage('unlock'); } else tick();
 });
 
 if (window.top !== window.self) document.body.textContent = ''; // لا يُعرض الموقع داخل موقع آخر

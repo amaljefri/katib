@@ -101,9 +101,27 @@ test('دورة الدين كاملة، ولا يُنقص المدين دينه �
   assert.equal((await call(x, 'kt_state')).debts.length, 0);
 });
 
+test('المطالبة: لا تُحسب على المدين إلا بموافقته ورقمه السري', async () => {
+  const d = uuid(), claim = { p_id: d, p_debtor: s, p_amount: 7500, p_days: 7, p_note: 'عشاء' };
+  await fails(call(x, 'kt_claim_debt', { ...claim, p_id: uuid() }), 'not_friends');
+  await call(a, 'kt_claim_debt', claim); await call(a, 'kt_claim_debt', claim);
+  const of = async (u) => (await call(u, 'kt_state')).debts.filter((y) => y.id === d);
+  assert.deepEqual((await of(a)).map((y) => [y.mine, y.sent, y.status]), [[false, true, 'pending']]);
+  assert.deepEqual((await of(s)).map((y) => [y.mine, y.sent]), [[true, false]]);
+  await fails(call(a, 'kt_respond_debt', { p_debt: d, p_accept: true, p_pin: PIN }), 'not_found'); // لا يوافق عن غيره
+  await fails(call(s, 'kt_cancel_debt', { p_debt: d }), 'not_found');
+  await fails(call(s, 'kt_pay_debt', { p_id: uuid(), p_debt: d, p_amount: 100, p_pin: PIN }), 'not_found');
+  assert.equal((await call(s, 'kt_respond_debt', { p_debt: d, p_accept: true, p_pin: '0000' })).error, 'wrong_pin');
+  await call(s, 'kt_respond_debt', { p_debt: d, p_accept: true, p_pin: PIN });
+  const [y] = await of(s); assert.equal(y.status, 'active'); assert.ok(y.due);
+  const d2 = uuid(); await call(a, 'kt_claim_debt', { ...claim, p_id: d2 }); await call(a, 'kt_cancel_debt', { p_debt: d2 });
+  const d3 = uuid(); await call(a, 'kt_claim_debt', { ...claim, p_id: d3 }); await call(s, 'kt_respond_debt', { p_debt: d3, p_accept: false, p_pin: PIN });
+  await fails(db.query('update katib.debts set by_creditor = false where id = $1', [d]), 'immutable_record');
+});
+
 test('القطة: دعوة، صلاحية تسجيل، قسمة دقيقة، رصيد، تسوية', async () => {
   const q = uuid();
-  await call(a, 'kt_create_qatta', { p_id: q, p_name: 'رحلة أبها', p_mode: 'selected', p_invites: [{ username: 'sara', can_record: true }, { username: 'khalid', can_record: false }] });
+  await call(a, 'kt_create_qatta', { p_id: q, p_name: 'رحلة', p_mode: 'selected', p_invites: [{ username: 'sara', can_record: true }, { username: 'khalid', can_record: false }] });
   const e = (u, o = {}) => call(u, 'kt_add_entry', { p_id: uuid(), p_qatta: q, p_amount: 10000, p_payer: a, p_split: [a, s, k], p_icon: 'food', p_reason: null, ...o });
   await fails(e(s), 'not_found'); // لم تقبل بعد
   await fails(e(a), 'invalid_split'); // لا يُحمَّل من لم يوافق
@@ -121,11 +139,25 @@ test('القطة: دعوة، صلاحية تسجيل، قسمة دقيقة، ر�
   assert.equal(n[a] + n[s] + n[k], 0);
   assert.ok(n[a] > 0 && [-3333, -3334].includes(n[s]));
   assert.equal((await call(a, 'kt_qatta', { p_qatta: q })).entries[0].shares.reduce((t, y) => t + y.amount, 0), 10000);
+  // نسب مئوية: المحدد يأخذ نسبته والباقي بالتساوي، والمجموع لا يزيد ولا ينقص هللة
+  const pct = async (split, percents, amount = 10000) => {
+    const id = uuid(); await call(a, 'kt_add_entry_split', { p_id: id, p_qatta: q, p_amount: amount, p_payer: a, p_split: split, p_percents: percents, p_icon: 'food', p_reason: null });
+    const sh = (await call(a, 'kt_qatta', { p_qatta: q })).entries.find((y) => y.id === id).shares;
+    await call(a, 'kt_void_entry', { p_entry: id, p_pin: PIN });
+    assert.equal(sh.reduce((t, y) => t + y.amount, 0), amount);
+    return split.map((u) => sh.find((y) => y.user === u).amount);
+  };
+  assert.deepEqual(await pct([a, s, k], [5000, null, null]), [5000, 2500, 2500]);
+  assert.deepEqual(await pct([a, s, k], [2000, 3000, 5000]), [2000, 3000, 5000]);
+  assert.deepEqual(await pct([k, a], [null, 1250], 8000), [7000, 1000]);
+  await pct([a, s, k], [3333, 3333, 3334], 101); await pct([a, s, k], [3333, null, null], 100001);
+  for (const bad of [[6000, 5000, null], [10000, null, null], [2000, 3000, 4000], [-1, null, null], [0, null, null], [5000, 5000]]) await fails(pct([a, s, k], bad), 'invalid_percent');
+  await fails(pct([a, a], [5000, 5000]), 'invalid_split');
   await e(s, { p_payer: s, p_split: [k], p_amount: 5000, p_icon: null, p_reason: 'تذكرة خالد' }); // لشخص واحد
   n = await net(a, q);
   assert.equal(n[a] + n[s] + n[k], 0); assert.ok(n[s] > 0);
   await fails(call(k, 'kt_update_qatta', { p_qatta: q, p_name: 'x', p_mode: 'all', p_recorders: [] }), 'not_allowed');
-  await call(a, 'kt_update_qatta', { p_qatta: q, p_name: 'رحلة أبها ٢', p_mode: 'all', p_recorders: [] });
+  await call(a, 'kt_update_qatta', { p_qatta: q, p_name: 'رحلة ٢', p_mode: 'all', p_recorders: [] });
   await e(k, { p_payer: k, p_split: [k], p_amount: 100 });
   // تسوية
   const st = uuid(), owe = -(await net(k, q))[k];
@@ -206,6 +238,14 @@ test('تنبيه البريد: يصل للطرفين كلٌّ بصيغته، و�
   await rpc(d, b, 'kt_respond_person', { p_id: people[0].id, p_accept: true });
   const got = Object.fromEntries((await sent()).map((m) => [m.to[0].email, m.subject]));
   assert.deepEqual(got, { 'mail1@example.com': 'كاتب: هند الفهد قبل إضافتك', 'mail2@example.com': 'كاتب: قبلت إضافة علي السالم' });
+  // السبب يصل إن وُجد، ولا يظهر سطره إن لم يوجد
+  const last = async () => (await sent()).at(-1).textContent.split('\n\n')[0];
+  const claim = (note) => rpc(d, a, 'kt_claim_debt', { p_id: uuid(), p_debtor: b, p_amount: 5000, p_days: 7, p_note: note });
+  await claim('عشاء <b>'); assert.match(await last(), /50 ر\.س.*\nالسبب: عشاء <b>$/); assert.match((await sent()).at(-1).htmlContent, /السبب: عشاء &lt;b&gt;<\/span>/); assert.doesNotMatch((await sent()).at(-1).subject, /السبب/);
+  await claim(null); assert.doesNotMatch(await last(), /السبب/); assert.doesNotMatch((await sent()).at(-1).htmlContent, /السبب|كَاتِبٌ/);
+  const q1 = uuid(), e1 = uuid(); await rpc(d, a, 'kt_create_qatta', { p_id: q1, p_name: 'بيت', p_mode: 'all', p_invites: [] });
+  await rpc(d, a, 'kt_add_entry', { p_id: e1, p_qatta: q1, p_amount: 900, p_payer: a, p_split: [a], p_icon: 'fuel', p_reason: null }); assert.match(await last(), /السبب: بنزين$/);
+  await rpc(d, a, 'kt_void_entry', { p_entry: e1, p_pin: PIN }); assert.match(await last(), /السبب: بنزين$/);
   await d.exec('drop table net.sent');
   assert.equal((await rpc(d, a, 'kt_create_qatta', { p_id: uuid(), p_name: 'رحلة', p_mode: 'all', p_invites: [{ username: 'mail2' }] })).ok, true);
   assert.equal((await rpc(d, b, 'kt_state')).qattas.length, 1);
@@ -219,4 +259,20 @@ test('لكل نوع عملية نص بريد', async () => {
 test('بريد HTML يهرّب ما يكتبه المستخدم', async () => {
   const { rows } = await db.query(`select katib.email_html('a <b> & "c"') as h`);
   assert.match(rows[0].h, /a &lt;b&gt; &amp; &quot;c&quot;/);
+});
+
+test('إيقاف طلبات الإضافة: يمنع الغرباء، ولا يمنع من طلبتُ أنا إضافته', async () => {
+  const n = await newUser(db, 'noura', 'نورة', 'السبيعي'), m = await newUser(db, 'majed', 'ماجد', 'الشمري');
+  assert.equal((await call(n, 'kt_state')).me.adds, true);
+  await call(n, 'kt_set_adds', { p_on: false });
+  assert.equal((await call(n, 'kt_state')).me.adds, false);
+  await fails(call(m, 'kt_find_user', { p_username: 'noura' }), 'adds_off');
+  await fails(call(m, 'kt_invite_person', { p_username: 'noura' }), 'adds_off');
+  const q = { p_name: 'رحلة', p_mode: 'all', p_invites: [{ username: 'noura' }] };
+  await fails(call(m, 'kt_create_qatta', { ...q, p_id: uuid() }), 'adds_off');
+  await call(n, 'kt_invite_person', { p_username: 'majed' });
+  await call(m, 'kt_invite_person', { p_username: 'noura' }); // طلب متبادل = قبول
+  await call(m, 'kt_create_qatta', { ...q, p_id: uuid() });
+  await call(n, 'kt_set_adds', { p_on: true });
+  assert.equal((await call(x, 'kt_find_user', { p_username: 'noura' })).username, 'noura');
 });
