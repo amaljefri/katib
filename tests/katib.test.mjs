@@ -215,3 +215,8 @@ test('لكل نوع عملية نص بريد', async () => {
   const rows = (await db.query(`select distinct e.kind, u = e.actor as mine from katib.events e, unnest(e.audience) u where katib.email_text(e, u) is null`)).rows;
   assert.deepEqual(rows, []);
 });
+
+test('بريد HTML يهرّب ما يكتبه المستخدم', async () => {
+  const { rows } = await db.query(`select katib.email_html('a <b> & "c"') as h`);
+  assert.match(rows[0].h, /a &lt;b&gt; &amp; &quot;c&quot;/);
+});
