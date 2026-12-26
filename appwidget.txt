@@ -1,0 +1,11 @@
+  [27] provider ProviderId{user:0, app:10192, cmp:ComponentInfo{io.github.amaljefri.katib/io.github.amaljefri.katib.KatibWidget}}
+    min=(46081x28161)   minResize=(28161x12801) updatePeriodMillis=1800000 resizeMode=3 widgetCategory=1 autoAdvanceViewId=-1 initialLayout=#7f040001 initialKeyguardLayout=#0   zombie=false
+  [28] provider ProviderId{user:0, app:10156, cmp:ComponentInfo{com.google.android.apps.youtube.music/com.google.android.apps.youtube.music.player.widget.gm3.NowPlayingWidgetProvider}}
+    min=(71681x30721)   minResize=(64001x10241) updatePeriodMillis=1800000 resizeMode=3 widgetCategory=1 autoAdvanceViewId=-1 initialLayout=#7f0e0045 initialKeyguardLayout=#0   zombie=false
+ 
+--
+    provider=ProviderId{user:0, app:10192, cmp:ComponentInfo{io.github.amaljefri.katib/io.github.amaljefri.katib.KatibWidget}}
+    host.callbacks=com.android.internal.appwidget.IAppWidgetHost$Stub$Proxy@6f8c47f
+    views=android.widget.RemoteViews@d048c4c
+ 
+Hosts:
