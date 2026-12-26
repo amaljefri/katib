@@ -191,7 +191,7 @@ test('الدخول بالمعرّف وكلمة المرور: البريد لا �
   assert.deepEqual(await login('fahad', 'Secret-123'), { ok: false, error: 'locked' });
 });
 
-test('تنبيه البريد: يصل للطرف الآخر فقط، وفشل الإرسال لا يوقف العملية', async () => {
+test('تنبيه البريد: يصل للطرفين كلٌّ بصيغته، وفشل الإرسال لا يوقف العملية', async () => {
   const d = await makeDb();
   const a = await newUser(d, 'mail1', 'علي', 'السالم'), b = await newUser(d, 'mail2', 'هند', 'الفهد');
   await d.exec(`create schema vault; create table vault.decrypted_secrets (name text, decrypted_secret text);
@@ -204,16 +204,14 @@ test('تنبيه البريد: يصل للطرف الآخر فقط، وفشل ا
   await d.exec(`insert into vault.decrypted_secrets values ('brevo_api_key', 'k'), ('email_sender', 'katib@example.com')`);
   const { people } = await rpc(d, b, 'kt_state');
   await rpc(d, b, 'kt_respond_person', { p_id: people[0].id, p_accept: true });
-  const [m, ...rest] = await sent();
-  assert.equal(rest.length, 0);
-  assert.deepEqual(m.to, [{ email: 'mail1@example.com' }]);
-  assert.equal(m.subject, 'كاتب: هند الفهد قبل إضافتك');
+  const got = Object.fromEntries((await sent()).map((m) => [m.to[0].email, m.subject]));
+  assert.deepEqual(got, { 'mail1@example.com': 'كاتب: هند الفهد قبل إضافتك', 'mail2@example.com': 'كاتب: قبلت إضافة علي السالم' });
   await d.exec('drop table net.sent');
   assert.equal((await rpc(d, a, 'kt_create_qatta', { p_id: uuid(), p_name: 'رحلة', p_mode: 'all', p_invites: [{ username: 'mail2' }] })).ok, true);
   assert.equal((await rpc(d, b, 'kt_state')).qattas.length, 1);
 });
 
 test('لكل نوع عملية نص بريد', async () => {
-  const rows = (await db.query(`select distinct e.kind from katib.events e where katib.email_text(e, e.audience[1]) is null`)).rows.map((r) => r.kind);
-  assert.deepEqual(rows, ['qatta_create']); // لا يخص إلا صاحبها
+  const rows = (await db.query(`select distinct e.kind, u = e.actor as mine from katib.events e, unnest(e.audience) u where katib.email_text(e, u) is null`)).rows;
+  assert.deepEqual(rows, []);
 });
