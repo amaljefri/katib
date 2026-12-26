@@ -92,7 +92,7 @@ function nav() {
   const b = (r, i, t, on = [r]) => html`<a href="#/${r}" class="${on.includes(S.route.name) ? 'on' : ''}" ${on.includes(S.route.name) ? html`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`;
   return html`<nav class="nav" aria-label="${L('التنقل', 'Navigation')}">${b('home', 'user', L('حسابي', 'Account'), ['home', 'log'])}${b('pay', 'repay', L('السداد', 'Repay'))}
     <button class="mid" data-act="sheet" data-s="add"><i>${icon('plus')}</i><span>${L('تسجيل', 'Record')}</span></button>
-    ${b('qattas', 'qatta', L('القَطة', 'Qatta'), ['qattas', 'qatta'])}${b('more', 'more', L('المزيد', 'More'), ['more', 'people', 'statement', 'account'])}</nav>`;
+    ${b('qattas', 'qatta', L('القَطة', 'Qatta'), ['qattas', 'qatta'])}${b('more', 'more', L('المزيد', 'More'), ['more', 'people', 'statement', 'account', 'widgets'])}</nav>`;
 }
 const back = (to, t) => html`<div class="back"><a class="round" href="#/${to}" aria-label="${L('رجوع', 'Back')}">${icon('back', 'flip')}</a><h1>${t}</h1></div>`;
 
@@ -189,7 +189,7 @@ const item = (href, i, t) => html`<li><a class="row" href="${href}"><span class=
 const act = (a, i, t) => html`<li><button class="row" data-act="${a}"><span class="av">${icon(i)}</span><b class="grow">${t}</b></button></li>`;
 const more = () => html`<h1>${L('المزيد', 'More')}</h1>${idBox(me().username)}<section class="card"><ul class="list">${item('#/people', 'people', L('الأشخاص المضافون', 'People'))}${item('#/account', 'user', L('معلوماتي وحسابي البنكي', 'My details and bank'))}${item('#/statement', 'statement', L('كشف الحساب', 'Statement'))}${item('#/log', 'receipt', L('سجل العمليات', 'Activity'))}</ul></section>
   <section class="card"><ul class="list"><li><button class="row" role="switch" aria-checked="${me().adds ? 'true' : 'false'}" data-act="adds"><span class="av">${icon('userplus')}</span><div class="grow"><b>${L('استقبال طلبات الإضافة', 'Receive add requests')}</b><small>${me().adds ? L('يستطيع الناس إضافتك بمعرّفك', 'People can add you by your ID') : L('متوقف: لا يصلك طلب من أحد', 'Off: nobody can send you a request')}</small></div><i class="switch"></i></button></li>
-  ${act('tour', 'more', L('شرح الأزرار', 'Show me around'))}${act('share', 'share', L('مشاركة كاتب', 'Share Katib'))}<li><span class="av">${icon('lang')}</span><b class="grow">${L('اللغة', 'Language')}</b><div class="chips tight">${[['ar', 'عربي'], ['en', 'English']].map(([v, t]) => html`<button class="chip-btn ${getLang() === v ? 'on' : ''}" aria-pressed="${getLang() === v ? 'true' : 'false'}" data-act="lang" data-v="${v}">${t}</button>`)}</div></li>
+  ${item('#/widgets', 'widget', L('Widgets: نافذة على شاشة هاتفك', 'Widgets for your phone'))}${act('tour', 'more', L('شرح الأزرار', 'Show me around'))}${act('share', 'share', L('مشاركة كاتب', 'Share Katib'))}<li><span class="av">${icon('lang')}</span><b class="grow">${L('اللغة', 'Language')}</b><div class="chips tight">${[['ar', 'عربي'], ['en', 'English']].map(([v, t]) => html`<button class="chip-btn ${getLang() === v ? 'on' : ''}" aria-pressed="${getLang() === v ? 'true' : 'false'}" data-act="lang" data-v="${v}">${t}</button>`)}</div></li>
   ${act('forgot', 'lock', L('تغيير الرقم السري', 'Change PIN'))}${act('signout', 'out', L('تسجيل الخروج', 'Sign out'))}</ul></section>`;
 function people() {
   const ps = S.st.people.filter((p) => !(p.incoming && p.status === 'pending'));
@@ -207,7 +207,31 @@ const account = () => html`${back('more', L('معلوماتي', 'My details'))}<
   <form class="card" data-form="password" novalidate><h2>${L('كلمة المرور', 'Password')}</h2>${pwFields()}${err}<button class="btn">${L('حفظ كلمة المرور', 'Save password')}</button></form>
   ${window.PublicKeyCredential ? html`<section class="card"><h2>${L('البصمة أو الوجه', 'Fingerprint or face')}</h2><p class="mut small">${L('فعّلها على هذا الجهاز لتدخل دون كلمة مرور.', 'Turn it on for this device to sign in without a password.')}</p><button class="btn ghost" data-act="passkey-add">${icon('lock')} ${L('تفعيل على هذا الجهاز', 'Turn on for this device')}</button></section>` : ''}`;
 
-const PAGES = { home, pay, qattas, qatta, log, more, people, statement, account };
+// ───────────── نافذة شاشة الهاتف ─────────────
+const step = (n, t, body) => html`<li><span class="av">${n}</span><div class="grow"><b>${t}</b>${body || ''}</div></li>`;
+function widgets() {
+  const w = S.widget, top = back('more', 'Widgets');
+  if (!w) return html`${top}<p class="empty">${S.fail || L('لحظة…', 'One moment…')}</p>`;
+  const on = (k) => w.show.includes(k), ios = S.phone === 'ios';
+  const row = (k, i, t, sub) => html`<li><button class="row" role="switch" aria-checked="${on(k) ? 'true' : 'false'}" data-act="widget-show" data-v="${k}"><span class="av">${icon(i)}</span><div class="grow"><b>${t}</b><small>${sub}</small></div><i class="switch"></i></button></li>`;
+  const tile = (t, n, cls, sign) => html`<div><small>${t}</small><strong class="${cls}"><bdi dir="ltr">${num(n, sign)}</bdi></strong></div>`;
+  const make = html`<button class="btn mini" data-act="widget-link">${L('تجهيز الربط', 'Prepare the link')}</button>`;
+  return html`${top}<p class="mut">${L('نافذة صغيرة على شاشة هاتفك الرئيسية. اختر ما تعرضه، ثم أضفها.', 'A small panel on your home screen. Choose what it shows, then add it.')}</p>
+  <section class="phone" aria-label="${L('معاينة', 'Preview')}"><div class="wdg"><b class="pos">كاتب</b>${on('debts') || on('qatta') ? html`<div class="wt">${on('debts') ? html`${tile(L('عليّ', 'I owe'), sum(true), sum(true) ? 'neg' : '')}${tile(L('لي', 'Owed to me'), sum(false), sum(false) ? 'pos' : '')}` : ''}${on('qatta') ? tile(L('القَطة', 'Qatta'), qnet(), qnet() < 0 ? 'neg' : qnet() ? 'pos' : '', true) : ''}</div>` : ''}${on('add') ? html`<span class="wb">${L('تسجيل', 'Record')}</span>` : ''}</div></section>
+  <section class="card"><h2>${L('ماذا تعرض؟', 'What should it show?')}</h2><ul class="list">${row('debts', 'debt', L('الديون', 'Debts'), L('ما عليك وما لك', 'What you owe and are owed'))}${row('qatta', 'qatta', L('القَطة', 'Qatta'), L('رصيدك في كل القَطّات', 'Your balance in all qattas'))}${row('add', 'plus', L('زر التسجيل السريع', 'Quick record button'), L('يفتح التسجيل في كاتب مباشرة', 'Opens recording in Katib'))}</ul></section>
+  <section class="card"><h2>${L('أضفها إلى هاتفك', 'Add it to your phone')}</h2><div class="tabs" role="tablist"><button role="tab" aria-selected="${ios ? 'false' : 'true'}" data-act="phone" data-v="android">${L('أندرويد', 'Android')}</button><button role="tab" aria-selected="${ios ? 'true' : 'false'}" data-act="phone" data-v="ios">${L('آيفون', 'iPhone')}</button></div>
+  <ol class="list steps">${ios ? html`${step(1, L('حمّل Scriptable المجاني', 'Get the free Scriptable app'), html`<a class="btn mini ghost" href="https://apps.apple.com/app/scriptable/id1405459188" rel="noopener">App Store</a>`)}
+    ${step(2, L('انسخ نص النافذة', 'Copy the widget text'), S.link ? html`<button class="btn mini" data-act="widget-copy">${icon('copy')} ${L('نسخ النص', 'Copy')}</button>` : make)}
+    ${step(3, L('ألصقه في Scriptable ثم اضغط Done', 'Paste it in Scriptable, then Done'), html`<a class="btn mini ghost" href="scriptable:///add">${L('فتح Scriptable', 'Open Scriptable')}</a>`)}
+    ${step(4, L('أضف النافذة', 'Add the widget'), html`<small>${L('اضغط مطولاً على شاشتك، ثم + ثم Scriptable. بعدها اضغط مطولاً على النافذة، ثم تعديل الأداة، واختر النص من خانة Script.', 'Long-press your screen, tap +, choose Scriptable. Then long-press the widget, Edit Widget, and pick the script.')}</small>`)}`
+    : html`${step(1, L('حمّل تطبيق النافذة', 'Get the widget app'), html`<small>${L('سيطلب هاتفك السماح بالتثبيت من المتصفح لأنه من خارج المتجر.', 'Your phone will ask to allow installs from the browser, as it is not from the store.')}</small><a class="btn mini ghost" href="app/katib.apk" download>${icon('download')} ${L('تحميل', 'Download')}</a>`)}
+    ${step(2, L('اربطه بحسابك', 'Link it to your account'), S.link ? html`<a class="btn mini" href="intent://link?t=${S.link}#Intent;scheme=katib;package=io.github.amaljefri.katib;end">${L('ربط التطبيق', 'Link the app')}</a>` : make)}
+    ${step(3, L('اضغط "إضافة النافذة إلى الشاشة"', 'Tap "Add" in the app'), html`<small>${L('يظهر الزر في التطبيق بعد الربط.', 'The button appears in the app once linked.')}</small>`)}`}</ol></section>
+  <p class="mut small">${L('أي شخص يرى شاشتك يرى أرقام النافذة. لا يمكن التسجيل منها دون الدخول إلى كاتب.', 'Anyone who sees your screen sees these numbers. Nothing can be recorded without signing in.')}</p>
+  ${w.links ? html`<button class="btn bad" data-act="widget-off">${L('إيقاف كل النوافذ المرتبطة', 'Disconnect all widgets')}</button>` : ''}`;
+}
+
+const PAGES = { widgets, home, pay, qattas, qatta, log, more, people, statement, account };
 export const isPage = (n) => n in PAGES;
 export const page = () => html`${header()}<main class="page">${PAGES[S.route.name]()}</main>${nav()}`;
 

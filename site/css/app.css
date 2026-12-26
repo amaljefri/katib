@@ -118,6 +118,11 @@ dialog.out{animation:down .2s ease-in forwards}dialog.out::backdrop{animation:in
 @keyframes up{from{transform:translateY(100%)}}@keyframes down{to{transform:translateY(100%)}}@keyframes in{from{opacity:0}}
 #toast{position:fixed;z-index:9;inset-inline:16px;bottom:calc(98px + var(--sb));margin:auto;width:fit-content;max-width:calc(100% - 32px);padding:11px 20px;border-radius:22px;background:var(--ink);color:var(--bg);font-weight:500;opacity:0;transform:translateY(12px);transition:.28s var(--ease);pointer-events:none}#toast.on{opacity:1;transform:none}
 
+.phone{padding:22px 16px;border-radius:22px;background:linear-gradient(160deg,#24443A,#1A2830)}
+.wdg{display:flex;flex-direction:column;gap:10px;max-width:320px;margin:auto;padding:14px;border-radius:22px;background:var(--card);box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.wt{display:flex;text-align:center}.wt>div{flex:1;min-width:0}.wt small{display:block;color:var(--mut)}.wt strong{font-size:1.2rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.wb{display:grid;place-items:center;min-height:42px;border-radius:14px;background:var(--acc);color:var(--on);font-weight:700}
+ol.list{list-style:none;margin:0;padding:0}.steps>li{align-items:flex-start!important}.steps .btn{margin-top:8px;display:inline-flex}.steps b{display:block}
 /* جولة أول دخول */
 .touring{overflow:hidden}#tour{position:fixed;inset:0;z-index:20;animation:in .3s}
 .spot{position:absolute;border-radius:20px;box-shadow:0 0 0 200vmax rgba(3,8,6,.78);outline:2px solid var(--acc);transition:left .45s var(--ease),top .45s var(--ease),width .45s var(--ease),height .45s var(--ease)}

@@ -93,6 +93,23 @@ await a.click('.top [aria-label="إضافة شخص"]'); await a.fill('dialog #fi
 await k.click('[role=switch]'); await k.waitForSelector('[role=switch][aria-checked=true]');
 // اختصار الهاتف يفتح التسجيل بعد الرقم السري، والرجوع يعيد إلى الرئيسية
 await a.goto('about:blank'); await a.goto(URL_ + '#/new'); await a.click('.land'); await a.click('text=ابدأ'); await a.fill('#pin', '2580'); await a.waitForSelector('dialog [value=claim]', { state: 'attached' }); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' }); await a.waitForSelector('.sums');
+// نافذة الهاتف: اختيار المحتوى والربط، ثم تشغيل نص الآيفون نفسه على خادم التجربة
+await a.click('.nav >> text=المزيد'); await a.click('text=Widgets'); await a.waitForSelector('.wdg'); await shot(a, '24-widgets'); if (OUT) await a.screenshot({ path: `${OUT}/24-widgets-full.png`, fullPage: true });
+await a.click('text=تجهيز الربط'); const href = await a.getAttribute('a[href^=intent]', 'href'); assert.match(href, /^intent:\/\/link\?t=[0-9a-f]{64}#Intent;scheme=katib;package=io\.github\.amaljefri\.katib;end$/);
+await a.click('[data-act=phone][data-v=ios]'); if (OUT) await a.screenshot({ path: `${OUT}/24-widgets-ios.png`, fullPage: true }); await a.click('text=نسخ النص');
+const script = await a.evaluate(() => navigator.clipboard.readText());
+async function runIos(size) {
+  const out = [], urls = [], node = () => ({ addText: (t) => (out.push(t), { rightAlignText() {} }), addSpacer() {}, addStack: () => Object.defineProperty(node(), 'url', { set: (u) => urls.push(u) }), centerAlignContent() {}, setPadding() {} });
+  const w = Object.defineProperty(node(), 'url', { set: (u) => urls.push(u) });
+  const env = { config: { widgetFamily: size, runsInWidget: true }, FileManager: { local: () => ({ joinPath: (x, y) => x + y, documentsDirectory: () => '', writeString() {}, fileExists: () => false }) }, Color: class {}, Font: { boldSystemFont() {}, semiboldSystemFont() {}, systemFont() {} },
+    Request: class { constructor(u) { this.u = u; } async loadJSON() { return (await fetch(this.u, { method: this.method, headers: this.headers, body: this.body })).json(); } }, ListWidget: class { constructor() { return w; } }, Script: { setWidget() {}, complete() {} } };
+  await new (Object.getPrototypeOf(async () => {}).constructor)(...Object.keys(env), script)(...Object.values(env));
+  return { out, urls };
+}
+const owed = (await a.textContent('.wt strong.pos')).trim();
+let ios = await runIos('large'); assert.ok(ios.out.includes('تسجيل') && ios.out.includes(owed) && ios.out.some((t) => t.includes('سارة الحربي')), JSON.stringify(ios.out)); assert.deepEqual(ios.urls, [URL_ + '#/home', URL_ + '#/new']);
+await a.click('[data-act=widget-show][data-v=debts]'); await a.waitForSelector('[data-v=debts][aria-checked=false]'); ios = await runIos('small'); assert.ok(!ios.out.includes('عليّ') && ios.out.includes('القَطة')); assert.deepEqual(ios.urls, [URL_ + '#/new']);
+await a.click('text=إيقاف كل النوافذ'); await a.waitForSelector('text=إيقاف كل النوافذ', { state: 'detached' }); ios = await runIos('medium'); assert.ok(ios.out.some((t) => t.includes('لربط النافذة')));
 // نسيان الرقم السري: رمز جديد ثم رقم جديد
 await k.click('.nav >> text=المزيد'); await k.click('text=تغيير الرقم السري'); await k.click('text=الدخول بحساب Google'); await k.fill('#pin', '7391'); await k.fill('#pin2', '7391'); await k.click('.btn:text-is("متابعة")'); await k.waitForSelector('.nav');
 // الدخول بكلمة المرور: بالمعرّف ثم بالبريد، دون طلب الرقم السري
@@ -110,7 +127,7 @@ await signOut(s); await login(s, 'sara', 'Newpass-123'); await s.waitForSelector
 await a.setViewportSize({ width: 320, height: 640 });
 for (const lang of ['ar', 'en']) {
   await a.goto(URL_ + '#/more'); await a.click(`.chip-btn[data-v=${lang}]`);
-  for (const h of ['home', 'pay', 'qattas', 'log', 'more', 'people', 'statement', 'account']) { await a.goto(URL_ + '#/' + h); await a.waitForTimeout(350); const w = await a.evaluate(() => document.documentElement.scrollWidth); assert.ok(w <= 320, `${h} ${lang}: ${w}`); if (lang === 'en' && h === 'home') await shot(a, '19-en-small'); }
+  for (const h of ['home', 'pay', 'qattas', 'log', 'more', 'people', 'statement', 'account', 'widgets']) { await a.goto(URL_ + '#/' + h); await a.waitForTimeout(350); const w = await a.evaluate(() => document.documentElement.scrollWidth); assert.ok(w <= 320, `${h} ${lang}: ${w}`); if (lang === 'en' && h === 'home') await shot(a, '19-en-small'); }
   await a.goto(URL_ + '#/qattas'); await a.click('.list a.row'); await a.waitForSelector('.hero'); assert.ok(await a.evaluate(() => document.documentElement.scrollWidth) <= 320); await shot(a, '20-small-' + lang);
 }
 assert.deepEqual(errors, []);

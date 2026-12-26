@@ -2,16 +2,17 @@ import { L, setLang, getLang, parseAmount, digits, uid, num, cur } from './util.
 import { rpc, session, signInGoogle, signInPassword, signInPasskey, addPasskey, setPassword, signOut } from './api.js';
 import * as V from './views.js';
 import { downloadReceipt } from './receipt.js';
+import { iosWidget } from './ios-widget.js';
 import { startTour, endTour, tourOn } from './tour.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app'), dlg = $('#sheet');
-const S = { stage: 'land', st: null, q: null, route: { name: 'home' }, tab: 'owe', email: '', found: null, arg: null, fail: '', readFrom: 0, busy: false };
+const S = { stage: 'land', st: null, q: null, route: { name: 'home' }, tab: 'owe', phone: /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? 'ios' : 'android', email: '', found: null, arg: null, fail: '', readFrom: 0, busy: false };
 V.bind(S);
 setLang(getLang());
 
 // ───────────── العرض والانتقال ─────────────
-const DEPTH = { home: 0, pay: 1, qattas: 2, more: 3, log: 5, qatta: 6, people: 6, statement: 6, account: 6 };
+const DEPTH = { home: 0, pay: 1, qattas: 2, more: 3, log: 5, qatta: 6, people: 6, statement: 6, account: 6, widgets: 6 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let shown = '';
 const markup = () => String(S.stage === 'in' ? V.page() : V[S.stage]());
@@ -51,7 +52,14 @@ async function route() {
   if (S.route.name === 'log') { S.readFrom = S.st.me.read_event; markRead(); }
   const a = DEPTH[from.name], b = DEPTH[S.route.name];
   show(a === b ? 'fade' : b > a ? 'fwd' : 'back');
-  if (S.route.name === 'qatta') await loadQatta();
+  await loadPage();
+}
+async function loadPage() {
+  if (S.route.name === 'qatta') return loadQatta();
+  if (S.route.name !== 'widgets') return;
+  S.link = null;
+  try { S.widget = await rpc('widget_state'); } catch (e) { S.fail = e.message; }
+  paint(true);
 }
 function markRead() {
   const last = S.st.events[0]?.id || 0;
@@ -126,8 +134,8 @@ async function enter() {
   S.route = readRoute();
   shown = '';
   show('fwd');
-  if (S.route.name === 'qatta') await loadQatta();
-  else if (S.route.name === 'home') setTimeout(() => tour(), 500);
+  await loadPage();
+  if (S.route.name === 'home') setTimeout(() => tour(), 500);
 }
 // الجولة تظهر مرة واحدة لكل حساب على الجهاز، وتُعاد من «المزيد».
 function tour(again) {
@@ -160,7 +168,7 @@ async function start() {
     else { await stage('login'); if (failed) toast(L('لم يكتمل الدخول. حاول مرة أخرى.', 'Sign-in did not finish. Try again.')); }
   } catch (e) { if (e.code === 'no_session') return stage('login'); S.fail = e.message; stage('failed'); }
 }
-async function leave() { await signOut(); S.st = S.q = null; history.replaceState(null, '', '#/home'); stage('login'); }
+async function leave() { await signOut(); S.st = S.q = S.widget = S.link = null; history.replaceState(null, '', '#/home'); stage('login'); }
 
 // ───────────── النماذج ─────────────
 const amountOf = (f) => { const a = parseAmount(f.get('amount')); need(a, 'أدخل مبلغاً صحيحاً.', 'Enter a valid amount.'); return a; };
@@ -297,6 +305,11 @@ const ACTS = {
   sheet: (d) => openSheet(d.s, d.id),
   go: (d) => go(d.v),
   adds: () => { const on = !S.st.me.adds; return commit('set_adds', { p_on: on }, on ? L('طلبات الإضافة تعمل', 'Add requests are on') : L('أوقفت طلبات الإضافة', 'Add requests are off'), () => {}); },
+  phone: (d) => { S.phone = d.v; paint(true); },
+  async 'widget-show'(d) { const s = S.widget.show; S.widget = await rpc('widget_show', { p_show: s.includes(d.v) ? s.filter((x) => x !== d.v) : [...s, d.v] }); paint(true); },
+  async 'widget-link'() { S.link = await rpc('widget_link'); S.widget.links = Math.min(5, S.widget.links + 1); paint(true); },
+  'widget-copy': () => copy(iosWidget(S.link, location.origin + location.pathname), L('نُسخ النص', 'Copied')),
+  async 'widget-off'() { S.widget = await rpc('widget_off'); S.link = null; paint(true); toast(L('توقفت كل النوافذ', 'All widgets disconnected')); },
   tour: () => { go('home'); setTimeout(() => tour(true), 500); },
   tab: (d) => { S.tab = d.v; paint(true); },
   lang: (d) => { setLang(d.v); show(); },
