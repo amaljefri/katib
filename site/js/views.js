@@ -54,7 +54,8 @@ export const login = () => gate('login', html`<h1>${L('تسجيل الدخول',
   ${err}<button class="btn">${L('دخول', 'Sign in')}</button>${bio()}
   <p class="mut small" style="margin-block:1.25rem .5rem">${L('أول مرة أو نسيت كلمة المرور؟', 'New here, or forgot your password?')}</p>
   <button type="button" class="btn ghost" data-act="google">${L('الدخول بحساب Google', 'Continue with Google')}</button>
-  <button type="button" class="btn text" data-act="lang" data-v="${getLang() === 'ar' ? 'en' : 'ar'}">${getLang() === 'ar' ? 'English' : 'العربية'}</button>`);
+  <button type="button" class="btn text" data-act="lang" data-v="${getLang() === 'ar' ? 'en' : 'ar'}">${getLang() === 'ar' ? 'English' : 'العربية'}</button>
+  <p class="mut small" style="text-align:center"><a href="privacy.html">${L('سياسة الخصوصية', 'Privacy')}</a> · <a href="terms.html">${L('شروط الاستخدام', 'Terms')}</a></p>`);
 const pwFields = () => html`<label for="password">${L('كلمة المرور', 'Password')}</label><p class="mut small" id="pwh">${L('8 أحرف على الأقل. تدخل بها مع بريدك أو معرّفك.', 'At least 8 characters. Use it with your email or ID.')}</p>
   <input id="password" name="password" class="ltr" type="password" minlength="8" maxlength="72" autocomplete="new-password" aria-describedby="pwh">
   <label for="password2">${L('تأكيد كلمة المرور', 'Confirm password')}</label><input id="password2" name="password2" class="ltr" type="password" maxlength="72" autocomplete="new-password">`;
