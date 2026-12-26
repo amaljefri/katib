@@ -6,9 +6,9 @@
     <ImageView android:id="@+id/refresh" android:layout_width="36dp" android:layout_height="28dp" android:padding="4dp" android:src="@drawable/refresh" android:contentDescription="@string/refresh" />
   </LinearLayout>
   <LinearLayout android:id="@+id/tiles" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="42dp">
-    <LinearLayout android:id="@+id/owe_tile" style="@style/Tile"><TextView style="@style/Label" android:text="@string/owe" /><TextView android:id="@+id/owe" style="@style/Value" /></LinearLayout>
-    <LinearLayout android:id="@+id/owed_tile" style="@style/Tile"><TextView style="@style/Label" android:text="@string/owed" /><TextView android:id="@+id/owed" style="@style/Value" /></LinearLayout>
-    <LinearLayout android:id="@+id/qatta_tile" style="@style/Tile"><TextView style="@style/Label" android:text="@string/qatta" /><TextView android:id="@+id/qatta" style="@style/Value" /></LinearLayout>
+    <LinearLayout android:id="@+id/owe_tile" style="@style/Tile"><TextView style="@style/Label" android:text="@string/owe" /><TextView android:id="@+id/owe" style="@style/Value" android:text="0" /></LinearLayout>
+    <LinearLayout android:id="@+id/owed_tile" style="@style/Tile"><TextView style="@style/Label" android:text="@string/owed" /><TextView android:id="@+id/owed" style="@style/Value" android:text="0" /></LinearLayout>
+    <LinearLayout android:id="@+id/qatta_tile" style="@style/Tile"><TextView style="@style/Label" android:text="@string/qatta" /><TextView android:id="@+id/qatta" style="@style/Value" android:text="0" /></LinearLayout>
   </LinearLayout>
   <LinearLayout android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
   <TextView android:id="@+id/note" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center" android:textColor="@color/ink" android:textSize="14sp" android:visibility="gone" />

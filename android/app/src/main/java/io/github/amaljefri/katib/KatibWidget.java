@@ -75,7 +75,7 @@ public class KatibWidget extends AppWidgetProvider {
     return PendingIntent.getActivity(c, 0, new Intent(Intent.ACTION_VIEW, Uri.parse(SITE + "#/" + hash)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
   }
   static String num(long halalas, boolean sign) {
-    return (halalas < 0 ? "-" : sign && halalas > 0 ? "+" : "") + new DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.US)).format(Math.abs(halalas) / 100.0);
+    return (halalas < 0 ? "-" : sign && halalas > 0 ? "+" : "") + new DecimalFormat(halalas % 100 == 0 ? "#,##0" : "#,##0.00", DecimalFormatSymbols.getInstance(Locale.US)).format(Math.abs(halalas) / 100.0);
   }
   private static void value(Context c, RemoteViews v, int id, long n, boolean sign) {
     v.setTextViewText(id, "\u200E" + num(n, sign));
