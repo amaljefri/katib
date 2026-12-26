@@ -22,7 +22,8 @@
 3. في Supabase من Authentication ثم Providers فعّل Google وضع Client ID و Client Secret. واترك Email مفعّلاً لكلمة المرور.
 4. من Authentication ثم URL Configuration اجعل Site URL وRedirect URL عنوان الموقع.
 5. للبصمة: من Authentication ثم Passkeys فعّلها، وضع RP ID نطاق الموقع (مثل `amaljefri.github.io`) وOrigin عنوانه بـ https. تغيير RP ID لاحقاً يبطل البصمات المسجلة.
-6. إن اختلف المشروع فعدّل `site/js/config.js` (العنوان والمفتاح العام فقط).
-7. ارفع المستودع إلى GitHub، ومن Settings ثم Pages اختر المصدر GitHub Actions.
+6. تنبيهات البريد: أنشئ حساباً في Brevo ووثّق بريد المرسل، ثم من Supabase افتح Integrations ثم Vault وأضف سرّين: `brevo_api_key` و`email_sender`. وفي Brevo من Security ثم Authorized IPs أوقف حظر العناوين لمفاتيح API. الحصة المجانية 300 رسالة يومياً.
+7. إن اختلف المشروع فعدّل `site/js/config.js` (العنوان والمفتاح العام فقط).
+8. ارفع المستودع إلى GitHub، ومن Settings ثم Pages اختر المصدر GitHub Actions.
 
 الخطوط Amiri وTajawal برخصة OFL، والأيقونات Lucide برخصة ISC.
