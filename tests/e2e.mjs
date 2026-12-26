@@ -8,33 +8,35 @@ const OUT = process.env.SHOTS, URL_ = 'http://localhost:5199/';
 const { server } = await serve(5199);
 const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
 const errors = [];
-async function user(phone, first, last, bank) {
+async function user(username, first, last, bank) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-SA', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+  await ctx.addCookies([{ name: 'dev_email', value: username + '@example.com', url: URL_ }]);
   const p = await ctx.newPage(); p.setDefaultTimeout(5000);
   p.on('pageerror', (e) => errors.push(first + ': ' + e.message));
   p.on('console', (m) => m.type() === 'error' && !/40[03]/.test(m.text()) && errors.push(first + ': ' + m.text()));
   await p.goto(URL_);
   await p.click('.land'); if (first === 'أحمد') { await p.waitForTimeout(700); await shot(p, '01-verse'); assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.w')).opacity), '1'); }
-  await p.click('text=ابدأ'); await p.fill('#phone', phone); if (first === 'أحمد') await shot(p, '02-login');
-  await p.click('text=إرسال الرمز'); await p.fill('#code', '123456');
-  await p.fill('#first', first); await p.fill('#last', last);
+  await p.click('text=ابدأ'); await p.waitForSelector('text=الدخول بحساب Google'); if (first === 'أحمد') await shot(p, '02-login');
+  await p.click('text=الدخول بحساب Google');
+  await p.fill('#username', username); await p.fill('#first', first); await p.fill('#last', last);
   if (bank) { await p.fill('#bank_account', bank); await p.selectOption('#bank_name', 'مصرف الراجحي'); }
   if (first === 'أحمد') await shot(p, '03-register');
   await p.click('.btn:text-is("متابعة")'); await p.fill('#pin', '2580'); await p.fill('#pin2', '2580'); await p.click('.btn:text-is("متابعة")');
   await p.waitForSelector('.nav');
+  assert.ok(!p.url().includes('code='), p.url());
   return p;
 }
 const shot = async (p, n) => { if (OUT) { await p.waitForTimeout(500); await p.screenshot({ path: `${OUT}/${n}.png` }); } };
 const reload = async (p) => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(400); };
 const pinOk = async (p, btn) => { await p.fill('dialog #pin', '2580'); await p.click(`dialog button:text-is("${btn}")`); await p.waitForSelector('dialog', { state: 'hidden' }); };
 
-const a = await user('0500000001', 'أحمد', 'العتيبي', 'SA0380000000608010167519');
+const a = await user('ahmed', 'أحمد', 'العتيبي', 'SA0380000000608010167519');
 assert.match(await a.textContent('.hi'), /أهلاً أحمد/); await shot(a, '04-home-empty');
-const s = await user('٠٥٠٠٠٠٠٠٠٢', 'سارة', 'الحربي', 'SA4420000001234567891234');
-const k = await user('0500000003', 'خالد', 'القحطاني');
+const s = await user('sara', 'سارة', 'الحربي', 'SA4420000001234567891234');
+const k = await user('khalid', 'خالد', 'القحطاني');
 
 // إضافة شخص وموافقته
-await a.click('text=المزيد'); await a.click('text=الأشخاص المضافون'); await a.click('.btn:has-text("إضافة شخص")'); await a.fill('dialog #phone', '0500000002'); await a.click('text=إرسال الدعوة'); await a.click('dialog >> text=تم'); await shot(a, '05-people');
+await a.click('text=المزيد'); await a.click('text=الأشخاص المضافون'); await a.click('.btn:has-text("إضافة شخص")'); await a.fill('dialog #find', 'Sara'); await a.click('dialog button:text-is("بحث")'); await a.waitForSelector('dialog >> text=سارة الحربي'); await shot(a, '05b-found'); await a.click('text=إرسال الدعوة'); await a.click('dialog >> text=تم'); await shot(a, '05-people');
 await reload(s); await shot(s, '06-inbox'); await s.click('.wait .btn:text-is("قبول")'); await s.waitForSelector('.wait', { state: 'detached' });
 await reload(a);
 // طلب دين وقبوله وسداده
@@ -46,7 +48,7 @@ await a.click('.nav >> text=السداد'); await reload(a); await a.click('.lis
 assert.equal(await a.evaluate(() => navigator.clipboard.readText()), 'SA4420000001234567891234');
 await reload(s); await s.click('.wait >> text=تأكيد'); await pinOk(s, 'نعم، استلمته'); assert.match(await s.textContent('.sums'), /200\.50/);
 // قطة
-await a.click('.nav >> text=القَطة'); await a.click('text=قَطة جديدة'); await a.fill('#name', 'رحلة أبها'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#others', '0500000003\n0500000044'); await a.click('dialog .chip:has-text("أشخاص أحددهم")'); await shot(a, '11-new-qatta'); await a.click('text=إنشاء القَطة');
+await a.click('.nav >> text=القَطة'); await a.click('text=قَطة جديدة'); await a.fill('#name', 'رحلة أبها'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#others', 'khalid'); await a.click('dialog .chip:has-text("أشخاص أحددهم")'); await shot(a, '11-new-qatta'); await a.click('text=إنشاء القَطة');
 await a.waitForSelector('.hero'); assert.match(a.url(), /#\/qatta\//);
 for (const p of [s, k]) { await reload(p); await p.click('.wait .btn:text-is("قبول")'); await p.waitForSelector('.hero'); assert.equal(await p.locator('.btn:has-text("تسجيلة")').count(), 0); }
 await reload(a);
@@ -67,7 +69,7 @@ await a.click('.nav .mid'); await a.waitForSelector('dialog[open]'); await a.goB
 // إعادة فتح الموقع: الآية ثم الرقم السري
 await a.reload(); await a.click('.land'); await a.click('text=ابدأ'); await a.fill('#pin', '2580'); await a.waitForSelector('.nav');
 // نسيان الرقم السري: رمز جديد ثم رقم جديد
-await k.click('.nav >> text=المزيد'); await k.click('text=تغيير الرقم السري'); await k.click('text=إرسال الرمز'); await k.fill('#code', '123456'); await k.fill('#pin', '7391'); await k.fill('#pin2', '7391'); await k.click('.btn:text-is("متابعة")'); await k.waitForSelector('.nav');
+await k.click('.nav >> text=المزيد'); await k.click('text=تغيير الرقم السري'); await k.click('text=الدخول بحساب Google'); await k.fill('#pin', '7391'); await k.fill('#pin2', '7391'); await k.click('.btn:text-is("متابعة")'); await k.waitForSelector('.nav');
 // لا تمرير أفقي في أي صفحة وبأصغر مقاس
 await a.setViewportSize({ width: 320, height: 640 });
 for (const lang of ['ar', 'en']) {

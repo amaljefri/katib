@@ -1,5 +1,5 @@
 // سجل القَطة كملف PDF: تُرسم الصفحات على canvas (فيشكّل المتصفح الحروف العربية بنفسه) ثم تُحفظ كصور داخل PDF.
-import { L, num, cur, dateTime, dateOnly, reasonText, transfers, showPhone } from './util.js';
+import { L, num, cur, dateTime, dateOnly, reasonText, transfers } from './util.js';
 
 const W = 1240, H = 1754, M = 90, GREEN = '#0B5C3A', INK = '#17211C', MUT = '#5F6F67', LINE = '#D9E2DD', RED = '#B3261E';
 
@@ -40,7 +40,7 @@ export async function drawPages(q, me) {
   [L('الاسم', 'Name'), L('المدفوع', 'Paid'), L('القَطة', 'Share')].forEach((t, i) => text(t, cols[i], { size: 23, color: MUT })); text(L('الرصيد', 'Balance'), W - M, { size: 23, color: MUT, end: true }); y += 46;
   for (const m of q.members) {
     if (m.status === 'invited') continue;
-    room(56); text(name(m.user, m.name) || showPhone(m.phone), cols[0], { w: 500, max: 440 }); text(num(m.paid), cols[1], { ltr: true }); text(num(m.share), cols[2], { ltr: true });
+    room(56); text(name(m.user, m.name) || m.username, cols[0], { w: 500, max: 440 }); text(num(m.paid), cols[1], { ltr: true }); text(num(m.share), cols[2], { ltr: true });
     text(num(m.net, true), W - M, { w: 700, color: m.net > 0 ? GREEN : m.net < 0 ? RED : INK, end: true, ltr: true }); y += 50;
   }
   const tr = transfers(q.members);

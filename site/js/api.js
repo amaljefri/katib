@@ -1,7 +1,7 @@
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { L } from './util.js';
 
-const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { detectSessionInUrl: false } });
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce', detectSessionInUrl: true } });
 
 const ERR = {
   wrong_pin: ['الرقم السري غير صحيح.', 'Incorrect PIN.'],
@@ -9,15 +9,18 @@ const ERR = {
   pin_not_set: ['أنشئ رقمك السري أولاً.', 'Create your PIN first.'],
   weak_pin: ['هذا الرقم سهل التخمين. اختر غيره.', 'That PIN is easy to guess. Choose another.'],
   invalid_pin_format: ['الرقم السري أربعة أرقام.', 'The PIN is 4 digits.'],
-  reauth_needed: ['لتغيير الرقم السري سجّل الخروج ثم ادخل برمز جديد.', 'To change the PIN, sign out and sign in with a new code.'],
+  reauth_needed: ['لتغيير الرقم السري سجّل الخروج ثم ادخل بحساب Google من جديد.', 'To change the PIN, sign out and sign in with Google again.'],
   invalid_amount: ['المبلغ غير صحيح أو أكبر من المتبقي.', 'The amount is invalid or more than what remains.'],
   invalid_days: ['أدخل عدد أيام بين 1 و3650.', 'Enter a number of days from 1 to 3650.'],
-  invalid_phone: ['أدخل رقم جوال سعودي يبدأ بـ 05.', 'Enter a Saudi mobile number starting with 05.'],
+  user_not_found: ['لا يوجد مستخدم بهذا المعرّف. اكتبه كاملاً كما هو.', 'No user has that ID. Type it in full.'],
+  invalid_username: ['المعرّف من 3 إلى 30: حروف إنجليزية وأرقام ورموز بدون مسافات.', 'The ID is 3 to 30 English letters, digits or symbols, with no spaces.'],
+  username_taken: ['هذا المعرّف محجوز. اختر غيره.', 'That ID is taken. Choose another.'],
+  google_required: ['ادخل بحساب Google.', 'Sign in with Google.'],
   invalid_name: ['الاسم فارغ أو فيه رموز غير مسموحة.', 'The name is empty or has symbols that are not allowed.'],
   text_too_long: ['النص أطول من المسموح.', 'The text is too long.'],
   invalid_bank_account: ['اكتب الآيبان (SA ثم 22 رقماً) أو رقم الحساب.', 'Enter the IBAN (SA then 22 digits) or the account number.'],
   not_friends: ['أضف هذا الشخص أولاً وانتظر موافقته.', 'Add this person first and wait for them to accept.'],
-  cannot_invite_self: ['هذا رقمك أنت.', 'That is your own number.'],
+  cannot_invite_self: ['هذا معرّفك أنت.', 'That is your own ID.'],
   already_added: ['هذا الشخص مضاف عندك.', 'This person is already added.'],
   already_invited: ['أرسلت له دعوة من قبل ولم يرد بعد.', 'You already invited them. No reply yet.'],
   too_many_invites: ['وصلت الحد اليومي للدعوات. حاول غداً.', 'Daily invite limit reached. Try tomorrow.'],
@@ -51,17 +54,12 @@ export async function rpc(fn, args) {
   return r.data;
 }
 export const session = async () => (await db.auth.getSession()).data.session;
-export async function sendCode(phone) {
-  const { error } = await db.auth.signInWithOtp({ phone: '+' + phone });
-  if (!error) return;
-  if (error.status === 429) throw new AppError('rate', L('انتظر دقيقة قبل طلب رمز جديد.', 'Wait a minute before asking for a new code.'));
-  if (error.name === 'AuthRetryableFetchError') throw toError(new TypeError('fetch'));
-  console.error('katib', error.message);
-  throw new AppError('sms', L('تعذّر إرسال الرمز الآن. حاول بعد قليل.', 'Could not send the code. Try again shortly.'));
-}
-export async function verifyCode(phone, token) {
-  const { error } = await db.auth.verifyOtp({ phone: '+' + phone, token, type: 'sms' });
-  if (error) throw error.name === 'AuthRetryableFetchError' ? toError(new TypeError('fetch'))
-    : new AppError('code', L('الرمز غير صحيح أو انتهت صلاحيته.', 'The code is incorrect or expired.'));
+export async function signInGoogle() {
+  let enabled;
+  try { enabled = (await (await fetch(SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: SUPABASE_KEY } })).json()).external?.google; }
+  catch { throw toError(new TypeError('fetch')); }
+  if (!enabled) throw new AppError('google', L('الدخول بـ Google لم يُفعَّل بعد.', 'Google sign-in is not turned on yet.'));
+  const { error } = await db.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
+  if (error) throw toError(error);
 }
 export const signOut = () => db.auth.signOut({ scope: 'local' });

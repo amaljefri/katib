@@ -36,14 +36,6 @@ export const cur = () => L('ر.س', 'SAR');
 export const money = (h, sign) => html`<span class="amt"><bdi dir="ltr">${num(h, sign)}</bdi> <small>${cur()}</small></span>`;
 export const signed = (h) => html`<span class="${h > 0 ? 'pos' : h < 0 ? 'neg' : 'zero'}">${money(h, true)}</span>`;
 
-export function parsePhone(s) {
-  let v = digits(s).replace(/\D/g, '').replace(/^00/, '');
-  if (/^05\d{8}$/.test(v)) v = '966' + v.slice(1);
-  else if (/^5\d{8}$/.test(v)) v = '966' + v;
-  return /^9665\d{8}$/.test(v) ? v : null;
-}
-export const showPhone = (p) => (p ? '0' + p.slice(3) : '');
-
 const fmt = (o) => (ts) => new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'ar-SA-u-nu-latn-ca-gregory', o).format(new Date(ts));
 export const dateTime = fmt({ dateStyle: 'medium', timeStyle: 'short' });
 export const dateOnly = fmt({ dateStyle: 'medium' });

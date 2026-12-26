@@ -1,11 +1,11 @@
-import { L, setLang, getLang, parseAmount, parsePhone, digits, uid, num, cur } from './util.js';
-import { rpc, session, sendCode, verifyCode, signOut } from './api.js';
+import { L, setLang, getLang, parseAmount, digits, uid, num, cur } from './util.js';
+import { rpc, session, signInGoogle, signOut } from './api.js';
 import * as V from './views.js';
 import { downloadReceipt } from './receipt.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app'), dlg = $('#sheet');
-const S = { stage: 'land', st: null, q: null, route: { name: 'home' }, tab: 'owe', phone: null, arg: null, fail: '', readFrom: 0, busy: false };
+const S = { stage: 'land', st: null, q: null, route: { name: 'home' }, tab: 'owe', email: '', found: null, arg: null, fail: '', readFrom: 0, busy: false };
 V.bind(S);
 setLang(getLang());
 
@@ -34,7 +34,7 @@ async function stage(name) {
   S.stage = name;
   await show('fwd');
   if (name === 'land') playVerse();
-  else setTimeout(() => $('input', app)?.focus(), 350);
+  else setTimeout(() => $('input:not([readonly])', app)?.focus(), 350);
 }
 function readRoute() {
   const [name, id] = location.hash.replace(/^#\//, '').split('/');
@@ -79,7 +79,7 @@ function playVerse() {
 // ───────────── النوافذ السفلية ─────────────
 function openSheet(name, arg = null) {
   S.sheet = name; S.arg = arg; S.reqId = uid();
-  S.inQatta = name === 'qatta-invite' ? new Set(S.q.members.filter((m) => m.status !== 'left').map((m) => m.phone)) : null;
+  S.inQatta = name === 'qatta-invite' ? new Set(S.q.members.filter((m) => m.status !== 'left').map((m) => m.username)) : null;
   dlg.innerHTML = String(V.SHEETS[name]());
   dlg.scrollTop = 0;
   if (!dlg.open) { dlg.classList.remove('out'); dlg.showModal(); history.pushState({ sheet: 1 }, ''); }
@@ -119,26 +119,34 @@ async function enter() {
   show('fwd');
   if (S.route.name === 'qatta') await loadQatta();
 }
+const store = {
+  get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k); } catch { /* التخزين محجوب */ } },
+};
 async function afterSession() {
   S.st = await rpc('state');
   if (!S.st.me) { S.st = null; return stage('register'); }
-  S.phone = S.st.me.phone;
-  stage(!S.st.me.has_pin || S.resetPin ? 'setpin' : 'unlock');
+  stage(!S.st.me.has_pin || store.get('katib-reset') ? 'setpin' : 'unlock');
 }
 async function start() {
   stage('loading');
-  try { (await session()) ? await afterSession() : stage('login'); }
-  catch (e) { if (e.code === 'no_session') return stage('login'); S.fail = e.message; stage('failed'); }
+  const failed = new URLSearchParams(location.search).has('error');
+  try {
+    const s = await session();
+    if (location.search) history.replaceState(null, '', location.pathname + '#/home');
+    if (s) { S.email = s.user.email; await afterSession(); }
+    else { await stage('login'); if (failed) toast(L('لم يكتمل الدخول. حاول مرة أخرى.', 'Sign-in did not finish. Try again.')); }
+  } catch (e) { if (e.code === 'no_session') return stage('login'); S.fail = e.message; stage('failed'); }
 }
 async function leave() { await signOut(); S.st = S.q = null; history.replaceState(null, '', '#/home'); stage('login'); }
 
 // ───────────── النماذج ─────────────
 const amountOf = (f) => { const a = parseAmount(f.get('amount')); need(a, 'أدخل مبلغاً صحيحاً.', 'Enter a valid amount.'); return a; };
 const pinOf = (f, k = 'pin') => { const p = digits(f.get(k)); need(/^\d{4}$/.test(p), 'أدخل رقمك السري المكوّن من 4 أرقام.', 'Enter your 4-digit PIN.'); return p; };
-const phoneOf = (v) => { const p = parsePhone(v); need(p, 'أدخل رقم جوال سعودي يبدأ بـ 05.', 'Enter a Saudi mobile number starting with 05.'); return p; };
 const daysOf = (f) => { const d = f.get('days') === 'c' ? digits(f.get('cdays')) : f.get('days'); need(/^\d{1,4}$/.test(d) && +d > 0, 'أدخل عدد الأيام.', 'Enter the number of days.'); return +d; };
-const phonesOf = (f) => [...new Set([...f.getAll('phones'), ...String(f.get('others') || '').split(/[\n,،]+/).filter((x) => x.trim()).map(phoneOf)])];
-const profileArgs = (f) => ({ p_first: f.get('first'), p_last: f.get('last'), p_bank_account: digits(f.get('bank_account')), p_bank_name: f.get('bank_name') });
+const idOf = (v) => { const u = String(v || '').trim().toLowerCase(); need(u, 'اكتب المعرّف.', 'Enter the ID.'); return u; };
+const invitesOf = (f) => [...new Set([...f.getAll('users'), ...String(f.get('others') || '').toLowerCase().split(/\s+/).filter(Boolean)])].map((username) => ({ username }));
+const profileArgs = (f) => ({ p_first: f.get('first'), p_last: f.get('last'), p_username: f.get('username'), p_bank_account: digits(f.get('bank_account')), p_bank_name: f.get('bank_name') });
 // ينفّذ ثم يحدّث الشاشة ويغلق النافذة.
 async function commit(fn, args, msg, then) {
   await rpc(fn, args);
@@ -148,13 +156,12 @@ async function commit(fn, args, msg, then) {
   if (msg) toast(msg);
 }
 const FORMS = {
-  async phone(f) { S.phone = phoneOf(f.get('phone')); await sendCode(S.phone); stage('code'); },
-  async code(f) { const c = digits(f.get('code')); need(/^\d{6}$/.test(c), 'الرمز 6 أرقام.', 'The code is 6 digits.'); await verifyCode(S.phone, c); await afterSession(); },
   async register(f) { await rpc('save_profile', profileArgs(f)); await afterSession(); },
-  async setpin(f) { const p = pinOf(f); need(p === digits(f.get('pin2')), 'الرقمان غير متطابقين.', 'The two PINs do not match.'); await rpc('set_pin', { p_pin: p }); S.resetPin = false; await refresh(); await enter(); },
+  async setpin(f) { const p = pinOf(f); need(p === digits(f.get('pin2')), 'الرقمان غير متطابقين.', 'The two PINs do not match.'); await rpc('set_pin', { p_pin: p }); store.set('katib-reset'); await refresh(); await enter(); },
   async unlock(f) { await rpc('check_pin', { p_pin: pinOf(f) }); await enter(); },
   async profile(f) { await commit('save_profile', profileArgs(f), L('حُفظت معلوماتك', 'Details saved'), () => {}); },
-  async 'add-person'(f) { const p = phoneOf(f.get('phone')); await commit('invite_person', { p_phone: p }, null, () => openSheet('invited')); },
+  async 'find-person'(f) { S.found = await rpc('find_user', { p_username: idOf(f.get('username')) }); openSheet('found'); },
+  async 'add-person'(f) { await commit('invite_person', { p_username: f.get('username') }, null, () => openSheet('invited')); },
   async 'new-debt'(f) { need(f.get('who'), 'اختر الدائن.', 'Choose the lender.'); S.tab = 'owe'; await commit('request_debt', { p_id: S.reqId, p_creditor: f.get('who'), p_amount: amountOf(f), p_days: daysOf(f), p_note: f.get('note') }, L('أُرسل الطلب بانتظار الرد', 'Request sent')); },
   async respond(f, v) { await commit('respond_debt', { p_debt: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('سُجّل الدين', 'Debt recorded') : L('رفضت الطلب', 'Request rejected')); },
   async repay(f) { await commit('pay_debt', { p_id: S.reqId, p_debt: S.arg, p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل السداد بانتظار التأكيد', 'Recorded, awaiting confirmation')); },
@@ -164,10 +171,10 @@ const FORMS = {
   async alias(f) { await commit('set_alias', { p_person: S.arg, p_alias: f.get('alias') }, L('حُفظ الاسم', 'Name saved')); },
   async 'new-qatta'(f) {
     const id = S.reqId; need(f.get('name').trim(), 'اكتب اسم القَطة.', 'Enter the qatta name.');
-    await commit('create_qatta', { p_id: id, p_name: f.get('name'), p_mode: f.get('mode'), p_invites: phonesOf(f).map((phone) => ({ phone })) }, L('أُنشئت القَطة', 'Qatta created'), () => go('qatta/' + id));
+    await commit('create_qatta', { p_id: id, p_name: f.get('name'), p_mode: f.get('mode'), p_invites: invitesOf(f) }, L('أُنشئت القَطة', 'Qatta created'), () => go('qatta/' + id));
   },
   async 'qatta-settings'(f) { await commit('update_qatta', { p_qatta: S.q.id, p_name: f.get('name'), p_mode: f.get('mode'), p_recorders: f.getAll('rec') }, L('حُفظت الإعدادات', 'Settings saved')); },
-  async 'qatta-invite'(f) { const ps = phonesOf(f); need(ps.length, 'اختر شخصاً أو اكتب رقمه.', 'Choose someone or enter a number.'); await commit('invite_qatta', { p_qatta: S.q.id, p_invites: ps.map((phone) => ({ phone })) }, null, () => openSheet('invited')); },
+  async 'qatta-invite'(f) { const ps = invitesOf(f); need(ps.length, 'اختر شخصاً أو اكتب معرّفه.', 'Choose someone or enter an ID.'); await commit('invite_qatta', { p_qatta: S.q.id, p_invites: ps }, null, () => openSheet('invited')); },
   async entry(f) {
     need(f.get('icon') || f.get('reason').trim(), 'اختر رمزاً أو اكتب السبب.', 'Pick a symbol or write the reason.');
     need(f.getAll('split').length, 'اختر شخصاً واحداً على الأقل.', 'Choose at least one person.');
@@ -191,7 +198,6 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('input', (e) => {
   const form = e.target.closest('form'); if (!form) return;
   if (form.dataset.form === 'unlock' && digits(e.target.value).length === 4) form.requestSubmit();
-  if (form.dataset.form === 'code' && digits(e.target.value).length === 6) form.requestSubmit();
   if (form.dataset.form === 'entry') preview();
   if (e.target.name === 'to') { form.amount.value = num(+e.target.dataset.amount).replace(/,/g, ''); $('#settle-bank').innerHTML = String(V.bankBox(S.q.members.find((m) => m.user === e.target.value))); }
 });
@@ -202,7 +208,7 @@ function preview() {
 
 // ───────────── الأزرار ─────────────
 async function shareLink() {
-  const url = location.href.split('#')[0], text = L('سجّلتك معي في كاتب لتسجيل الديون والقَطة. ادخل برقم جوالك:', 'I added you on Katib for shared debts. Sign in with your number:');
+  const url = location.href.split('#')[0], text = L(`أضفني في كاتب لتسجيل الديون والقَطة، معرّفي: ${S.st.me.username}`, `Add me on Katib for shared debts. My ID: ${S.st.me.username}`);
   if (navigator.share) { try { await navigator.share({ title: 'كاتب', text, url }); } catch { /* أغلق نافذة المشاركة */ } }
   else await copy(text + ' ' + url, L('نُسخ الرابط', 'Link copied'));
 }
@@ -210,13 +216,13 @@ async function copy(v, msg) { try { await navigator.clipboard.writeText(v); toas
 const ACTS = {
   'skip-verse': () => S.skip?.(),
   start, retry: start, close: closeSheet, share: shareLink, 'send-link': shareLink, signout: leave,
-  'to-login': () => stage('login'),
-  async forgot() { S.resetPin = true; const p = S.phone; await leave(); S.phone = p; paint(); toast(L('ادخل برمز جديد ثم اختر رقماً سرياً.', 'Sign in with a new code, then choose a PIN.')); },
+  async google() { store.set('katib-oauth', '1'); try { await signInGoogle(); } catch (e) { store.set('katib-oauth'); throw e; } },
+  async forgot() { store.set('katib-reset', '1'); await leave(); toast(L('ادخل بحساب Google ثم اختر رقماً سرياً.', 'Sign in with Google, then choose a PIN.')); },
   sheet: (d) => openSheet(d.s, d.id),
   go: (d) => go(d.v),
   tab: (d) => { S.tab = d.v; paint(true); },
   lang: (d) => { setLang(d.v); show(); },
-  copy: (d) => copy(d.v, L('نُسخ الحساب', 'Account copied')),
+  copy: (d) => copy(d.v, L('تم النسخ', 'Copied')),
   'person-yes': (d) => commit('respond_person', { p_id: d.id, p_accept: true }, L('تمت الإضافة', 'Added'), () => {}),
   'person-no': (d) => commit('respond_person', { p_id: d.id, p_accept: false }, L('رفضت الطلب', 'Declined'), () => {}),
   'qatta-yes': (d) => commit('respond_qatta', { p_qatta: d.id, p_accept: true }, L('انضممت إلى القَطة', 'You joined'), () => go('qatta/' + d.id)),
@@ -226,7 +232,6 @@ const ACTS = {
   'toggle-close': () => commit('close_qatta', { p_qatta: S.q.id, p_closed: !S.q.closed }, S.q.closed ? L('أُعيد فتح القَطة', 'Qatta reopened') : L('أُغلقت القَطة', 'Qatta closed')),
   async 'entry-in'(d) { S.q = await rpc('qatta', { p_qatta: d.id }); openSheet('entry'); },
   'split-all': () => { const b = [...dlg.querySelectorAll('[name=split]')], on = !b.every((x) => x.checked); b.forEach((x) => { x.checked = on; }); preview(); },
-  async contacts() { const c = await navigator.contacts.select(['tel'], { multiple: false }); if (c[0]?.tel?.[0]) $('#phone', dlg).value = c[0].tel[0]; },
   receipt: () => downloadReceipt(S.q, S.st.me),
 };
 document.addEventListener('click', (e) => {
@@ -244,5 +249,6 @@ document.addEventListener('visibilitychange', () => {
 });
 
 if (window.top !== window.self) document.body.textContent = ''; // لا يُعرض الموقع داخل موقع آخر
+else if (store.get('katib-oauth')) { store.set('katib-oauth'); start(); } // العودة من Google تكمل الدخول نفسه
 else stage('land');
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
