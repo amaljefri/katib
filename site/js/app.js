@@ -322,4 +322,11 @@ document.addEventListener('visibilitychange', () => {
 if (window.top !== window.self) document.body.textContent = ''; // لا يُعرض الموقع داخل موقع آخر
 else if (store.get('katib-oauth')) { store.set('katib-oauth'); start(); } // العودة من Google تكمل الدخول نفسه
 else stage('land');
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+// كل نشر جديد يصل للصفحات المفتوحة: تُحمَّل النسخة الجديدة حين لا يكون المستخدم في منتصف عمل.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  const sw = navigator.serviceWorker, had = !!sw.controller;
+  let fresh = false;
+  const swap = () => { if (fresh && !dlg.open && !S.busy && (S.stage === 'land' || (S.stage === 'in' && document.hidden))) location.reload(); };
+  sw.addEventListener('controllerchange', () => { fresh = had; swap(); });
+  sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => document.addEventListener('visibilitychange', () => { if (document.hidden) swap(); else reg.update().catch(() => {}); })).catch(() => {});
+}
