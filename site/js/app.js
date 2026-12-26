@@ -1,0 +1,248 @@
+import { L, setLang, getLang, parseAmount, parsePhone, digits, uid, num, cur } from './util.js';
+import { rpc, session, sendCode, verifyCode, signOut } from './api.js';
+import * as V from './views.js';
+import { downloadReceipt } from './receipt.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const app = $('#app'), dlg = $('#sheet');
+const S = { stage: 'land', st: null, q: null, route: { name: 'home' }, tab: 'owe', phone: null, arg: null, fail: '', readFrom: 0, busy: false };
+V.bind(S);
+setLang(getLang());
+
+// ───────────── العرض والانتقال ─────────────
+const DEPTH = { home: 0, pay: 1, qattas: 2, more: 3, log: 5, qatta: 6, people: 6, statement: 6, account: 6 };
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let shown = '';
+const markup = () => String(S.stage === 'in' ? V.page() : V[S.stage]());
+function paint(keepScroll) {
+  const out = markup();
+  if (out === shown && keepScroll) return;
+  shown = out;
+  app.innerHTML = out;
+  if (!keepScroll) scrollTo(0, 0);
+}
+function show(dir = 'fade') {
+  document.documentElement.dataset.nav = dir;
+  if (document.startViewTransition && !calm.matches && !document.hidden) {
+    const t = document.startViewTransition(() => paint());
+    t.ready.catch(() => {}); // انتقال أسرع منه قطعه، وهذا طبيعي
+    return t.updateCallbackDone;
+  }
+  paint();
+}
+async function stage(name) {
+  S.stage = name;
+  await show('fwd');
+  if (name === 'land') playVerse();
+  else setTimeout(() => $('input', app)?.focus(), 350);
+}
+function readRoute() {
+  const [name, id] = location.hash.replace(/^#\//, '').split('/');
+  return V.isPage(name) && (name !== 'qatta' || id) ? { name, id } : { name: 'home' };
+}
+async function route() {
+  if (S.stage !== 'in') return;
+  const from = S.route;
+  S.route = readRoute();
+  S.fail = '';
+  if (S.route.name === 'log') { S.readFrom = S.st.me.read_event; markRead(); }
+  const a = DEPTH[from.name], b = DEPTH[S.route.name];
+  show(a === b ? 'fade' : b > a ? 'fwd' : 'back');
+  if (S.route.name === 'qatta') await loadQatta();
+}
+function markRead() {
+  const last = S.st.events[0]?.id || 0;
+  if (last > S.st.me.read_event) { S.st.me.read_event = last; rpc('mark_read', { p_event: last }).catch(() => {}); }
+}
+async function loadQatta() {
+  const id = S.route.id;
+  try { const q = await rpc('qatta', { p_qatta: id }); if (S.route.id === id) { S.q = q; paint(true); } }
+  catch (e) { if (S.route.id === id) { S.q = null; S.fail = e.message; paint(true); } }
+}
+async function refresh() {
+  S.st = await rpc('state');
+  if (S.route.name === 'qatta' && S.stage === 'in') await loadQatta();
+}
+
+// ───────────── الآية الترحيبية ─────────────
+let verseTimer;
+function playVerse() {
+  const words = [...app.querySelectorAll('.w')];
+  let i = 0;
+  const done = () => { clearInterval(verseTimer); words.forEach((w) => w.classList.add('on')); app.querySelectorAll('.fade').forEach((f) => f.classList.add('on')); };
+  clearInterval(verseTimer);
+  S.skip = done;
+  if (calm.matches) return done();
+  verseTimer = setInterval(() => (i < words.length ? words[i++].classList.add('on') : done()), 240);
+}
+
+// ───────────── النوافذ السفلية ─────────────
+function openSheet(name, arg = null) {
+  S.sheet = name; S.arg = arg; S.reqId = uid();
+  S.inQatta = name === 'qatta-invite' ? new Set(S.q.members.filter((m) => m.status !== 'left').map((m) => m.phone)) : null;
+  dlg.innerHTML = String(V.SHEETS[name]());
+  dlg.scrollTop = 0;
+  if (!dlg.open) { dlg.classList.remove('out'); dlg.showModal(); history.pushState({ sheet: 1 }, ''); }
+  if (name === 'entry') preview();
+}
+function hideSheet() {
+  if (!dlg.open || dlg.classList.contains('out')) return;
+  dlg.classList.add('out');
+  setTimeout(() => { dlg.close(); dlg.innerHTML = ''; dlg.classList.remove('out'); }, calm.matches ? 0 : 200);
+}
+const closeSheet = () => { hideSheet(); if (history.state?.sheet) history.back(); };
+function go(hash) {
+  hideSheet();
+  if (history.state?.sheet) { history.replaceState(null, '', '#/' + hash); route(); } else location.hash = '#/' + hash;
+}
+addEventListener('popstate', () => { if (!history.state?.sheet) hideSheet(); });
+addEventListener('hashchange', route);
+dlg.addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(); });
+dlg.addEventListener('click', (e) => { if (e.target === dlg) closeSheet(); });
+
+let toastTimer;
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 2600); }
+function problem(e, root) {
+  if (e.code === 'no_session') { S.st = null; closeSheet(); signOut().catch(() => {}); stage('login'); return toast(e.message); }
+  const box = root && $('.err', root);
+  if (box) { box.textContent = e.message || String(e); box.scrollIntoView({ block: 'nearest' }); } else toast(e.message || String(e));
+  const p = root && $('input[name=pin]', root);
+  if (p && ['wrong_pin', 'locked'].includes(e.code)) { p.value = ''; p.focus(); }
+}
+const need = (ok, ar, en) => { if (!ok) throw new Error(L(ar, en)); };
+
+// ───────────── الدخول ─────────────
+async function enter() {
+  S.stage = 'in';
+  S.route = readRoute();
+  shown = '';
+  show('fwd');
+  if (S.route.name === 'qatta') await loadQatta();
+}
+async function afterSession() {
+  S.st = await rpc('state');
+  if (!S.st.me) { S.st = null; return stage('register'); }
+  S.phone = S.st.me.phone;
+  stage(!S.st.me.has_pin || S.resetPin ? 'setpin' : 'unlock');
+}
+async function start() {
+  stage('loading');
+  try { (await session()) ? await afterSession() : stage('login'); }
+  catch (e) { if (e.code === 'no_session') return stage('login'); S.fail = e.message; stage('failed'); }
+}
+async function leave() { await signOut(); S.st = S.q = null; history.replaceState(null, '', '#/home'); stage('login'); }
+
+// ───────────── النماذج ─────────────
+const amountOf = (f) => { const a = parseAmount(f.get('amount')); need(a, 'أدخل مبلغاً صحيحاً.', 'Enter a valid amount.'); return a; };
+const pinOf = (f, k = 'pin') => { const p = digits(f.get(k)); need(/^\d{4}$/.test(p), 'أدخل رقمك السري المكوّن من 4 أرقام.', 'Enter your 4-digit PIN.'); return p; };
+const phoneOf = (v) => { const p = parsePhone(v); need(p, 'أدخل رقم جوال سعودي يبدأ بـ 05.', 'Enter a Saudi mobile number starting with 05.'); return p; };
+const daysOf = (f) => { const d = f.get('days') === 'c' ? digits(f.get('cdays')) : f.get('days'); need(/^\d{1,4}$/.test(d) && +d > 0, 'أدخل عدد الأيام.', 'Enter the number of days.'); return +d; };
+const phonesOf = (f) => [...new Set([...f.getAll('phones'), ...String(f.get('others') || '').split(/[\n,،]+/).filter((x) => x.trim()).map(phoneOf)])];
+const profileArgs = (f) => ({ p_first: f.get('first'), p_last: f.get('last'), p_bank_account: digits(f.get('bank_account')), p_bank_name: f.get('bank_name') });
+// ينفّذ ثم يحدّث الشاشة ويغلق النافذة.
+async function commit(fn, args, msg, then) {
+  await rpc(fn, args);
+  await refresh().catch(() => {});
+  if (then) then(); else closeSheet();
+  paint(true);
+  if (msg) toast(msg);
+}
+const FORMS = {
+  async phone(f) { S.phone = phoneOf(f.get('phone')); await sendCode(S.phone); stage('code'); },
+  async code(f) { const c = digits(f.get('code')); need(/^\d{6}$/.test(c), 'الرمز 6 أرقام.', 'The code is 6 digits.'); await verifyCode(S.phone, c); await afterSession(); },
+  async register(f) { await rpc('save_profile', profileArgs(f)); await afterSession(); },
+  async setpin(f) { const p = pinOf(f); need(p === digits(f.get('pin2')), 'الرقمان غير متطابقين.', 'The two PINs do not match.'); await rpc('set_pin', { p_pin: p }); S.resetPin = false; await refresh(); await enter(); },
+  async unlock(f) { await rpc('check_pin', { p_pin: pinOf(f) }); await enter(); },
+  async profile(f) { await commit('save_profile', profileArgs(f), L('حُفظت معلوماتك', 'Details saved'), () => {}); },
+  async 'add-person'(f) { const p = phoneOf(f.get('phone')); await commit('invite_person', { p_phone: p }, null, () => openSheet('invited')); },
+  async 'new-debt'(f) { need(f.get('who'), 'اختر الدائن.', 'Choose the lender.'); S.tab = 'owe'; await commit('request_debt', { p_id: S.reqId, p_creditor: f.get('who'), p_amount: amountOf(f), p_days: daysOf(f), p_note: f.get('note') }, L('أُرسل الطلب بانتظار الرد', 'Request sent')); },
+  async respond(f, v) { await commit('respond_debt', { p_debt: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('سُجّل الدين', 'Debt recorded') : L('رفضت الطلب', 'Request rejected')); },
+  async repay(f) { await commit('pay_debt', { p_id: S.reqId, p_debt: S.arg, p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل السداد بانتظار التأكيد', 'Recorded, awaiting confirmation')); },
+  async confirm(f, v) { await commit('respond_payment', { p_payment: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('تأكد السداد', 'Repayment confirmed') : L('سُجّل أنه لم يصلك', 'Marked as not received')); },
+  async 'confirm-settle'(f, v) { await commit('respond_settlement', { p_id: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('تأكد التحويل', 'Transfer confirmed') : L('سُجّل أنه لم يصلك', 'Marked as not received')); },
+  async extend(f) { await commit('extend_debt', { p_debt: S.arg, p_days: daysOf(f), p_pin: pinOf(f) }, L('مُدّدت المهلة', 'Term extended')); },
+  async alias(f) { await commit('set_alias', { p_person: S.arg, p_alias: f.get('alias') }, L('حُفظ الاسم', 'Name saved')); },
+  async 'new-qatta'(f) {
+    const id = S.reqId; need(f.get('name').trim(), 'اكتب اسم القَطة.', 'Enter the qatta name.');
+    await commit('create_qatta', { p_id: id, p_name: f.get('name'), p_mode: f.get('mode'), p_invites: phonesOf(f).map((phone) => ({ phone })) }, L('أُنشئت القَطة', 'Qatta created'), () => go('qatta/' + id));
+  },
+  async 'qatta-settings'(f) { await commit('update_qatta', { p_qatta: S.q.id, p_name: f.get('name'), p_mode: f.get('mode'), p_recorders: f.getAll('rec') }, L('حُفظت الإعدادات', 'Settings saved')); },
+  async 'qatta-invite'(f) { const ps = phonesOf(f); need(ps.length, 'اختر شخصاً أو اكتب رقمه.', 'Choose someone or enter a number.'); await commit('invite_qatta', { p_qatta: S.q.id, p_invites: ps.map((phone) => ({ phone })) }, null, () => openSheet('invited')); },
+  async entry(f) {
+    need(f.get('icon') || f.get('reason').trim(), 'اختر رمزاً أو اكتب السبب.', 'Pick a symbol or write the reason.');
+    need(f.getAll('split').length, 'اختر شخصاً واحداً على الأقل.', 'Choose at least one person.');
+    await commit('add_entry', { p_id: S.reqId, p_qatta: S.q.id, p_amount: amountOf(f), p_payer: f.get('payer'), p_split: f.getAll('split'), p_icon: f.get('icon'), p_reason: f.get('reason') }, L('سُجّلت في القَطة', 'Entry recorded'));
+  },
+  async void(f) { await commit('void_entry', { p_entry: S.arg, p_pin: pinOf(f) }, L('أُلغيت التسجيلة', 'Entry voided')); },
+  async settle(f) { need(f.get('to'), 'اختر المستلم.', 'Choose the receiver.'); await commit('settle', { p_id: S.reqId, p_qatta: S.q.id, p_to: f.get('to'), p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل التحويل بانتظار التأكيد', 'Recorded, awaiting confirmation')); },
+};
+async function guard(el, root, fn) {
+  if (S.busy) return;
+  S.busy = true; el?.setAttribute('aria-busy', 'true');
+  const box = root && $('.err', root); if (box) box.textContent = '';
+  try { await fn(); } catch (e) { problem(e, root); }
+  S.busy = false; el?.removeAttribute('aria-busy');
+}
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const form = e.target, btn = e.submitter || $('button:not([type=button])', form);
+  guard(btn, form, () => FORMS[form.dataset.form](new FormData(form), btn.value));
+});
+document.addEventListener('input', (e) => {
+  const form = e.target.closest('form'); if (!form) return;
+  if (form.dataset.form === 'unlock' && digits(e.target.value).length === 4) form.requestSubmit();
+  if (form.dataset.form === 'code' && digits(e.target.value).length === 6) form.requestSubmit();
+  if (form.dataset.form === 'entry') preview();
+  if (e.target.name === 'to') { form.amount.value = num(+e.target.dataset.amount).replace(/,/g, ''); $('#settle-bank').innerHTML = String(V.bankBox(S.q.members.find((m) => m.user === e.target.value))); }
+});
+function preview() {
+  const f = new FormData($('form', dlg)), a = parseAmount(f.get('amount')), n = f.getAll('split').length, el = $('#per');
+  el.textContent = !n ? L('لم تختر أحداً.', 'Nobody selected.') : !a ? L(`تُقسم على ${n}`, `Split by ${n}`) : n === 1 ? L('محسوبة كاملة على شخص واحد', 'Charged fully to one person') : L(`على كل واحد ${num(Math.ceil(a / n))} ${cur()} تقريباً`, `About ${num(Math.ceil(a / n))} ${cur()} each`);
+}
+
+// ───────────── الأزرار ─────────────
+async function shareLink() {
+  const url = location.href.split('#')[0], text = L('سجّلتك معي في كاتب لتسجيل الديون والقَطة. ادخل برقم جوالك:', 'I added you on Katib for shared debts. Sign in with your number:');
+  if (navigator.share) { try { await navigator.share({ title: 'كاتب', text, url }); } catch { /* أغلق نافذة المشاركة */ } }
+  else await copy(text + ' ' + url, L('نُسخ الرابط', 'Link copied'));
+}
+async function copy(v, msg) { try { await navigator.clipboard.writeText(v); toast(msg); } catch { toast(L('تعذّر النسخ. اضغط مطولاً على النص.', 'Could not copy. Long-press the text.')); } }
+const ACTS = {
+  'skip-verse': () => S.skip?.(),
+  start, retry: start, close: closeSheet, share: shareLink, 'send-link': shareLink, signout: leave,
+  'to-login': () => stage('login'),
+  async forgot() { S.resetPin = true; const p = S.phone; await leave(); S.phone = p; paint(); toast(L('ادخل برمز جديد ثم اختر رقماً سرياً.', 'Sign in with a new code, then choose a PIN.')); },
+  sheet: (d) => openSheet(d.s, d.id),
+  go: (d) => go(d.v),
+  tab: (d) => { S.tab = d.v; paint(true); },
+  lang: (d) => { setLang(d.v); show(); },
+  copy: (d) => copy(d.v, L('نُسخ الحساب', 'Account copied')),
+  'person-yes': (d) => commit('respond_person', { p_id: d.id, p_accept: true }, L('تمت الإضافة', 'Added'), () => {}),
+  'person-no': (d) => commit('respond_person', { p_id: d.id, p_accept: false }, L('رفضت الطلب', 'Declined'), () => {}),
+  'qatta-yes': (d) => commit('respond_qatta', { p_qatta: d.id, p_accept: true }, L('انضممت إلى القَطة', 'You joined'), () => go('qatta/' + d.id)),
+  'qatta-no': (d) => commit('respond_qatta', { p_qatta: d.id, p_accept: false }, L('رفضت الدعوة', 'Declined'), () => {}),
+  'cancel-debt': (d) => commit('cancel_debt', { p_debt: d.id }, L('سُحب الطلب', 'Request withdrawn')),
+  'remove-member': (d) => { const left = S.q.members.find((m) => m.id === d.id)?.user === S.st.me.id; return commit('remove_member', { p_member: d.id }, L('تم', 'Done'), left ? () => go('qattas') : undefined); },
+  'toggle-close': () => commit('close_qatta', { p_qatta: S.q.id, p_closed: !S.q.closed }, S.q.closed ? L('أُعيد فتح القَطة', 'Qatta reopened') : L('أُغلقت القَطة', 'Qatta closed')),
+  async 'entry-in'(d) { S.q = await rpc('qatta', { p_qatta: d.id }); openSheet('entry'); },
+  'split-all': () => { const b = [...dlg.querySelectorAll('[name=split]')], on = !b.every((x) => x.checked); b.forEach((x) => { x.checked = on; }); preview(); },
+  async contacts() { const c = await navigator.contacts.select(['tel'], { multiple: false }); if (c[0]?.tel?.[0]) $('#phone', dlg).value = c[0].tel[0]; },
+  receipt: () => downloadReceipt(S.q, S.st.me),
+};
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  guard(el, dlg.contains(el) ? dlg : null, async () => ACTS[el.dataset.act]?.(el.dataset));
+});
+
+// ───────────── التحديث التلقائي والقفل ─────────────
+async function tick() { if (S.stage === 'in' && !S.busy && !dlg.open && !document.hidden) { try { await refresh(); paint(true); } catch (e) { if (e.code === 'no_session') problem(e); } } }
+setInterval(tick, 20000);
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (S.stage === 'in' && hiddenAt && Date.now() - hiddenAt > 5 * 60e3) { hideSheet(); stage('unlock'); } else tick();
+});
+
+if (window.top !== window.self) document.body.textContent = ''; // لا يُعرض الموقع داخل موقع آخر
+else stage('land');
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

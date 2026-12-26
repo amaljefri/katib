@@ -1,0 +1,6 @@
+project_id = "katib"
+# الدالتان تتحققان من هوية المرسل بنفسيهما (سر مشترك، وتوقيع).
+[functions.sms-worker]
+verify_jwt = false
+[functions.send-otp]
+verify_jwt = false

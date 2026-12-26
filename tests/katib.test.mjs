@@ -1,0 +1,173 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeDb, as, rpc, newUser, uuid } from './db.mjs';
+
+const PIN = '2580';
+const db = await makeDb();
+const a = await newUser(db, '966500000001', 'أحمد', 'العتيبي');
+const s = await newUser(db, '966500000002', 'سارة', 'الحربي');
+const k = await newUser(db, '966500000003', 'خالد', 'القحطاني');
+const x = await newUser(db, '966500000009', 'غريب', 'الدخيل');
+const call = (u, fn, args, opt) => rpc(db, u, fn, args, opt);
+const fails = (p, code) => assert.rejects(p, (e) => { assert.match(e.message, new RegExp(code)); return true; });
+const befriend = async (p, q, phone) => {
+  await call(p, 'kt_invite_person', { p_phone: phone });
+  const inv = (await call(q, 'kt_state')).people.find((y) => y.incoming && y.status === 'pending');
+  await call(q, 'kt_respond_person', { p_id: inv.id, p_accept: true });
+};
+const net = async (viewer, q) => Object.fromEntries((await call(viewer, 'kt_qatta', { p_qatta: q })).members.map((m) => [m.user, m.net]));
+
+test('المتصفح لا يصل إلى الجداول ولا إلى الدوال الداخلية', async () => {
+  for (const role of ['anon', 'authenticated']) {
+    for (const t of ['profiles', 'pins', 'debts', 'entries', 'events', 'settings'])
+      await fails(as(db, a, `select * from katib.${t}`, [], { role }), 'permission denied');
+    await fails(as(db, a, `update katib.debts set paid = amount`, [], { role }), 'permission denied');
+    await fails(as(db, a, `select katib.emit('entry', $1, array[$1]::uuid[])`, [a], { role }), 'permission denied');
+    await fails(as(db, a, 'select * from public.kt_sms_claim(5)', [], { role }), 'permission denied');
+  }
+  await fails(as(db, null, 'select public.kt_state()', [], { role: 'anon' }), 'permission denied');
+  await fails(call(null, 'kt_state'), 'no_session');
+});
+
+test('لا تبقى دالة kt_ متاحة للزائر', async () => {
+  const { rows } = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where p.proname like 'kt\\_%' and has_function_privilege('anon', p.oid, 'execute')`);
+  assert.deepEqual(rows, []);
+});
+
+test('الحساب: الاسم والحساب البنكي يُتحقق منهما', async () => {
+  await fails(call(a, 'kt_save_profile', { p_first: 'اربح http', p_last: 'x' }), 'invalid_name');
+  await fails(call(a, 'kt_save_profile', { p_first: 'www.a.com', p_last: 'x' }), 'invalid_name');
+  await fails(call(a, 'kt_save_profile', { p_first: '', p_last: 'x' }), 'invalid_name');
+  await fails(call(a, 'kt_save_profile', { p_first: 'أحمد', p_last: 'العتيبي', p_bank_account: 'SA12' }), 'invalid_bank_account');
+  await call(a, 'kt_save_profile', { p_first: 'أحمد', p_last: 'العتيبي', p_bank_account: 'sa03 8000 0000 6080 1016 7519', p_bank_name: 'مصرف الراجحي' });
+  assert.equal((await call(a, 'kt_state')).me.bank_account, 'SA0380000000608010167519');
+});
+
+test('الرقم السري: قفل بعد ٥ محاولات، وإعادة التعيين بعد تحقق حديث فقط', async () => {
+  const u = await newUser(db, '966500000010', 'ليلى', 'سالم');
+  for (let i = 0; i < 4; i++) assert.equal((await call(u, 'kt_check_pin', { p_pin: '0001' })).error, 'wrong_pin');
+  assert.equal((await call(u, 'kt_check_pin', { p_pin: '0001' })).error, 'locked');
+  assert.equal((await call(u, 'kt_check_pin', { p_pin: PIN })).error, 'locked');
+  await fails(call(u, 'kt_set_pin', { p_pin: '7391' }), 'reauth_needed');
+  const now = Math.floor(Date.now() / 1000);
+  await fails(call(u, 'kt_set_pin', { p_pin: '7391' }, { otpAt: now - 3600 }), 'reauth_needed');
+  await fails(call(u, 'kt_set_pin', { p_pin: '1111' }, { otpAt: now }), 'weak_pin');
+  await call(u, 'kt_set_pin', { p_pin: '7391' }, { otpAt: now });
+  assert.equal((await call(u, 'kt_check_pin', { p_pin: '7391' })).ok, true);
+});
+
+test('الإضافة تحتاج موافقة، والحساب البنكي لا يظهر قبلها', async () => {
+  await fails(call(a, 'kt_invite_person', { p_phone: '0500000001' }), 'cannot_invite_self');
+  await fails(call(a, 'kt_invite_person', { p_phone: '123' }), 'invalid_phone');
+  await call(s, 'kt_invite_person', { p_phone: '٠٥٠٠٠٠٠٠٠١' });
+  await fails(call(s, 'kt_invite_person', { p_phone: '0500000001' }), 'already_invited');
+  let p = (await call(s, 'kt_state')).people[0];
+  assert.equal(p.status, 'pending'); assert.equal(p.bank_account, null); assert.equal(p.name, null);
+  await fails(call(x, 'kt_respond_person', { p_id: p.id, p_accept: true }), 'not_found');
+  await fails(call(s, 'kt_respond_person', { p_id: p.id, p_accept: true }), 'not_found');
+  await call(a, 'kt_respond_person', { p_id: p.id, p_accept: true });
+  p = (await call(s, 'kt_state')).people[0];
+  assert.equal(p.bank_account, 'SA0380000000608010167519'); assert.equal(p.name, 'أحمد العتيبي');
+  await befriend(a, k, '0500000003');
+});
+
+test('دورة الدين كاملة، ولا يُنقص المدين دينه دون تأكيد الدائن', async () => {
+  const d = uuid(), req = { p_id: d, p_creditor: s, p_amount: 30050, p_days: 7, p_note: 'غداء' };
+  await fails(call(x, 'kt_request_debt', { ...req, p_id: uuid() }), 'not_friends');
+  await fails(call(a, 'kt_request_debt', { ...req, p_amount: -5 }), 'invalid_amount');
+  await call(a, 'kt_request_debt', req); await call(a, 'kt_request_debt', req); // ضغطة مكررة
+  assert.equal((await call(a, 'kt_state')).debts.length, 1);
+  await fails(call(a, 'kt_respond_debt', { p_debt: d, p_accept: true, p_pin: PIN }), 'not_found');
+  assert.equal((await call(s, 'kt_respond_debt', { p_debt: d, p_accept: true, p_pin: '0000' })).error, 'wrong_pin');
+  assert.equal((await call(s, 'kt_state')).debts[0].status, 'pending');
+  await call(s, 'kt_respond_debt', { p_debt: d, p_accept: true, p_pin: PIN });
+  const p1 = uuid();
+  await call(a, 'kt_pay_debt', { p_id: p1, p_debt: d, p_amount: 10000, p_pin: PIN });
+  assert.equal((await call(a, 'kt_state')).debts[0].paid, 0);
+  await fails(call(a, 'kt_pay_debt', { p_id: uuid(), p_debt: d, p_amount: 25000, p_pin: PIN }), 'invalid_amount');
+  await fails(call(a, 'kt_respond_payment', { p_payment: p1, p_accept: true, p_pin: PIN }), 'not_found');
+  await call(s, 'kt_respond_payment', { p_payment: p1, p_accept: true, p_pin: PIN });
+  await fails(call(s, 'kt_respond_payment', { p_payment: p1, p_accept: true, p_pin: PIN }), 'not_found');
+  assert.equal((await call(a, 'kt_state')).debts[0].paid, 10000);
+  await fails(call(a, 'kt_extend_debt', { p_debt: d, p_days: 3, p_pin: PIN }), 'not_found');
+  await call(s, 'kt_extend_debt', { p_debt: d, p_days: 3, p_pin: PIN });
+  const p2 = uuid();
+  await call(a, 'kt_pay_debt', { p_id: p2, p_debt: d, p_amount: 20050, p_pin: PIN });
+  await call(s, 'kt_respond_payment', { p_payment: p2, p_accept: true, p_pin: PIN });
+  assert.equal((await call(a, 'kt_state')).debts[0].status, 'settled');
+  assert.equal((await call(x, 'kt_state')).debts.length, 0);
+});
+
+test('القطة: دعوة، صلاحية تسجيل، قسمة دقيقة، رصيد، تسوية', async () => {
+  const q = uuid();
+  await call(a, 'kt_create_qatta', { p_id: q, p_name: 'رحلة أبها', p_mode: 'selected', p_invites: [{ phone: '0500000002', can_record: true }, { phone: '0500000003', can_record: false }, { phone: '0500000077' }] });
+  const e = (u, o = {}) => call(u, 'kt_add_entry', { p_id: uuid(), p_qatta: q, p_amount: 10000, p_payer: a, p_split: [a, s, k], p_icon: 'food', p_reason: null, ...o });
+  await fails(e(s), 'not_found'); // لم تقبل بعد
+  await fails(e(a), 'invalid_split'); // لا يُحمَّل من لم يوافق
+  await fails(call(x, 'kt_qatta', { p_qatta: q }), 'not_found');
+  await call(s, 'kt_respond_qatta', { p_qatta: q, p_accept: true });
+  await call(k, 'kt_respond_qatta', { p_qatta: q, p_accept: true });
+  await fails(e(k), 'not_allowed');
+  await fails(e(x), 'not_found');
+  await fails(e(a, { p_split: [a, x] }), 'invalid_split');
+  await fails(e(a, { p_payer: x }), 'invalid_payer');
+  await fails(e(a, { p_icon: null }), 'reason_needed');
+  await fails(e(a, { p_split: [] }), 'invalid_split');
+  await e(a);
+  let n = await net(a, q);
+  assert.equal(n[a] + n[s] + n[k], 0);
+  assert.ok(n[a] > 0 && [-3333, -3334].includes(n[s]));
+  assert.equal((await call(a, 'kt_qatta', { p_qatta: q })).entries[0].shares.reduce((t, y) => t + y.amount, 0), 10000);
+  await e(s, { p_payer: s, p_split: [k], p_amount: 5000, p_icon: null, p_reason: 'تذكرة خالد' }); // لشخص واحد
+  n = await net(a, q);
+  assert.equal(n[a] + n[s] + n[k], 0); assert.ok(n[s] > 0);
+  await fails(call(k, 'kt_update_qatta', { p_qatta: q, p_name: 'x', p_mode: 'all', p_recorders: [] }), 'not_allowed');
+  await call(a, 'kt_update_qatta', { p_qatta: q, p_name: 'رحلة أبها ٢', p_mode: 'all', p_recorders: [] });
+  await e(k, { p_payer: k, p_split: [k], p_amount: 100 });
+  // تسوية
+  const st = uuid(), owe = -(await net(k, q))[k];
+  await fails(call(k, 'kt_settle', { p_id: uuid(), p_qatta: q, p_to: a, p_amount: owe + 1, p_pin: PIN }), 'invalid_amount');
+  await fails(call(a, 'kt_settle', { p_id: uuid(), p_qatta: q, p_to: k, p_amount: 1, p_pin: PIN }), 'invalid_amount');
+  await call(k, 'kt_settle', { p_id: st, p_qatta: q, p_to: a, p_amount: 6000, p_pin: PIN });
+  assert.equal(-(await net(k, q))[k], owe);
+  await fails(call(k, 'kt_respond_settlement', { p_id: st, p_accept: true, p_pin: PIN }), 'not_found');
+  await call(a, 'kt_respond_settlement', { p_id: st, p_accept: true, p_pin: PIN });
+  await fails(call(a, 'kt_respond_settlement', { p_id: st, p_accept: true, p_pin: PIN }), 'not_found');
+  assert.equal(-(await net(k, q))[k], owe - 6000);
+  // لا خروج برصيد مفتوح
+  const mk = (await call(k, 'kt_qatta', { p_qatta: q })).members.find((m) => m.user === k).id;
+  await fails(call(k, 'kt_remove_member', { p_member: mk }), 'balance_not_zero');
+  await fails(call(x, 'kt_remove_member', { p_member: mk }), 'not_found');
+  // إلغاء تسجيلة يبقى ظاهراً
+  const en = (await call(a, 'kt_qatta', { p_qatta: q })).entries.find((y) => y.reason === 'تذكرة خالد');
+  await fails(call(k, 'kt_void_entry', { p_entry: en.id, p_pin: PIN }), 'not_allowed');
+  await call(s, 'kt_void_entry', { p_entry: en.id, p_pin: PIN });
+  const after = (await call(a, 'kt_qatta', { p_qatta: q })).entries.find((y) => y.id === en.id);
+  assert.equal(after.voided, true);
+  await call(a, 'kt_close_qatta', { p_qatta: q, p_closed: true });
+  await fails(e(a), 'qatta_closed');
+  // المدعو غير المسجَّل يجد الدعوة بعد تسجيله
+  const z = await newUser(db, '966500000077', 'نورة', 'الشهري');
+  assert.equal((await call(z, 'kt_state')).qattas[0].invited, true);
+  assert.equal((await call(z, 'kt_state')).qattas[0].net, null);
+});
+
+test('السجل لا يُعدَّل ولا يُحذف حتى من مالك القاعدة', async () => {
+  for (const sql of ['delete from katib.events', 'update katib.events set amount = 1', 'update katib.debts set amount = 1', 'delete from katib.debts',
+    'update katib.entries set amount = 1', 'update katib.shares set amount = 1', 'delete from katib.settlements', 'update katib.payments set amount = 1'])
+    await fails(db.exec(sql), 'immutable_record');
+});
+
+test('الرسائل: لا شيء قبل التفعيل، ثم رسالة لكل طرف مع الرابط', async () => {
+  assert.equal((await db.query('select count(*)::int c from katib.sms_outbox')).rows[0].c, 0);
+  await db.exec(`insert into katib.settings values ('sms_enabled','true'), ('site_url','https://example.sa')`);
+  await call(a, 'kt_request_debt', { p_id: uuid(), p_creditor: s, p_amount: 12000, p_days: 3 });
+  await call(a, 'kt_invite_person', { p_phone: '0500000055' });
+  const rows = await as(db, null, 'select * from public.kt_sms_claim(10)', [], { role: 'service_role' });
+  assert.deepEqual(rows.map((r) => r.phone), ['966500000002', '966500000055']);
+  assert.equal(rows[0].body, 'كاتب: أحمد العتيبي يطلب منك ديناً 120 ر.س\nhttps://example.sa');
+  assert.equal((await as(db, null, 'select * from public.kt_sms_claim(10)', [], { role: 'service_role' })).length, 0);
+  await as(db, null, 'select public.kt_sms_done($1, $2)', [rows[0].id, 'timeout'], { role: 'service_role' });
+  assert.equal((await as(db, null, 'select * from public.kt_sms_claim(10)', [], { role: 'service_role' })).length, 1);
+});

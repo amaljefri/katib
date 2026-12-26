@@ -1,0 +1,251 @@
+import { L, html, icon, money, signed, num, cur, showPhone, dateTime, dateOnly, daysWord, REASONS, reasonText, BANKS, transfers, getLang } from './util.js';
+
+const DAY = 864e5;
+let S;
+export const bind = (state) => { S = state; };
+const me = () => S.st.me;
+export const isMe = (id) => id === S.st?.me?.id;
+export const who = (id, name) => (isMe(id) ? L('أنا', 'Me') : name || L('شخص', 'Someone'));
+const rem = (d) => d.amount - d.paid;
+const waiting = (d) => d.payments.filter((p) => p.status === 'pending');
+const waitSum = (d) => waiting(d).reduce((a, p) => a + p.amount, 0);
+const active = () => S.st.debts.filter((d) => d.status === 'active');
+const sum = (mine) => active().filter((d) => d.mine === mine).reduce((a, d) => a + rem(d), 0);
+const person = (uid) => S.st.people.find((p) => p.user === uid && p.status === 'accepted');
+const friends = () => S.st.people.filter((p) => p.status === 'accepted');
+const openQattas = () => S.st.qattas.filter((q) => !q.invited);
+const qnet = () => openQattas().reduce((a, q) => a + q.net, 0);
+
+function due(d) {
+  const n = Math.ceil((new Date(d.due) - Date.now()) / DAY);
+  if (n < 0) return html`<span class="neg">${L('متأخر ', 'Overdue ')}${daysWord(-n)}</span>`;
+  return n === 0 ? html`<span class="gold">${L('يستحق اليوم', 'Due today')}</span>` : L('متبقي ', 'Due in ') + daysWord(n);
+}
+const avatar = (name, mine) => html`<span class="av ${mine ? 'mine' : ''}" aria-hidden="true">${(name || '؟').trim()[0]}</span>`;
+const empty = (text, btn) => html`<div class="empty"><p>${text}</p>${btn}</div>`;
+const err = html`<p class="err" role="alert"></p>`;
+const pin = (label) => html`<label for="pin">${label || L('رقمك السري للتأكيد', 'Your PIN to confirm')}</label>
+  <input id="pin" name="pin" class="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" required>`;
+const title = (t, sub) => html`<h2 id="sheet-title">${t}</h2>${sub ? html`<p class="mut">${sub}</p>` : ''}`;
+const closeBtn = (t) => html`<button type="button" class="btn ghost" data-act="close">${t || L('إلغاء', 'Cancel')}</button>`;
+const amountField = (v, max) => html`<label for="amount">${L('المبلغ', 'Amount')} (${cur()})</label>
+  <input id="amount" name="amount" class="big" inputmode="decimal" autocomplete="off" placeholder="0" value="${v ? num(v).replace(/,/g, '') : ''}" required>${max ? html`<p class="mut small">${L('الأعلى', 'Up to')} ${money(max)}</p>` : ''}`;
+const terms = () => html`<fieldset><legend>${L('المهلة', 'Term')}</legend><div class="chips">
+  ${[[1, L('يوم', '1 day')], [3, L('3 أيام', '3 days')], [7, L('أسبوع', '1 week')], [30, L('شهر', '1 month')], ['c', L('مخصص', 'Custom')]].map(([v, t]) => html`<label class="chip"><input type="radio" name="days" value="${v}" ${v === 7 ? html`checked` : ''}><span>${t}</span></label>`)}</div>
+  <div class="custom"><label for="cdays">${L('عدد الأيام', 'Number of days')}</label><input id="cdays" name="cdays" inputmode="numeric" maxlength="4"></div></fieldset>`;
+export function bankBox(p) {
+  if (!p?.bank_account) return html`<p class="mut small">${L('لم يضف حسابه البنكي بعد.', 'No bank account added yet.')}</p>`;
+  return html`<button type="button" class="bank" data-act="copy" data-v="${p.bank_account}" aria-label="${L('نسخ الحساب', 'Copy account')} ${p.bank_account}">
+    ${icon('bank')}<span><small>${p.bank_name || L('الحساب البنكي', 'Bank account')}</small><bdi dir="ltr">${p.bank_account.startsWith('SA') ? p.bank_account.replace(/(.{4})(?=.)/g, '$1 ') : p.bank_account}</bdi></span>${icon('copy')}</button>`;
+}
+
+// ───────────── الدخول ─────────────
+const VERSE = 'يَا أَيُّهَا الَّذِينَ آمَنُوا إِذَا تَدَايَنتُم بِدَيْنٍ إِلَىٰ أَجَلٍ مُّسَمًّى فَاكْتُبُوهُ وَلْيَكْتُب بَّيْنَكُمْ *كَاتِبٌ *بِالْعَدْلِ'.split(' ');
+const logo = html`<img class="logo" src="assets/logo-green.png" width="150" height="113" alt="كاتب">`;
+export const land = () => html`<main class="gate land" data-act="skip-verse">${logo}
+  <p class="verse" lang="ar" dir="rtl"><span class="w">﴿</span> ${VERSE.map((w) => html`<span class="w ${w[0] === '*' ? 'hl' : ''}">${w.replace('*', '')}</span> `)}<span class="w">﴾</span></p>
+  <p class="mut fade">${L('سورة البقرة، الآية ٢٨٢', 'Surat Al-Baqarah, 2:282')}</p>
+  <button class="btn fade" data-act="start">${L('ابدأ', 'Start')}</button></main>`;
+const gate = (form, body) => html`<main class="gate">${logo}<form data-form="${form}" novalidate>${body}</form></main>`;
+export const login = () => gate('phone', html`<h1>${L('تسجيل الدخول', 'Sign in')}</h1><p class="mut">${L('نرسل رمز تحقق إلى جوالك. سجلاتك محفوظة على رقمك.', 'We text a code to your phone. Your records are saved to your number.')}</p>
+  <label for="phone">${L('رقم الجوال', 'Mobile number')}</label><input id="phone" name="phone" class="ltr big" type="tel" inputmode="tel" autocomplete="tel" placeholder="05xxxxxxxx" value="${S.phone ? showPhone(S.phone) : ''}" required>
+  ${err}<button class="btn">${L('إرسال الرمز', 'Send code')}</button><button type="button" class="btn text" data-act="lang" data-v="${getLang() === 'ar' ? 'en' : 'ar'}">${getLang() === 'ar' ? 'English' : 'العربية'}</button>`);
+export const code = () => gate('code', html`<h1>${L('رمز التحقق', 'Verification code')}</h1><p class="mut">${L('أرسلناه إلى', 'Sent to')} <bdi dir="ltr">${showPhone(S.phone)}</bdi></p>
+  <label for="code">${L('الرمز المكوّن من 6 أرقام', 'The 6-digit code')}</label><input id="code" name="code" class="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>
+  ${err}<button class="btn">${L('تحقق', 'Verify')}</button><button type="button" class="btn text" data-act="to-login">${L('تغيير الرقم أو إعادة الإرسال', 'Change number or resend')}</button>`);
+export const setpin = () => gate('setpin', html`<h1>${L('أنشئ رقمك السري', 'Create your PIN')}</h1><p class="mut">${L('أربعة أرقام تُطلب عند فتح الموقع وعند تأكيد العمليات.', '4 digits, asked when you open the site and confirm actions.')}</p>
+  <label for="pin">${L('الرقم السري', 'PIN')}</label><input id="pin" name="pin" class="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" required>
+  <label for="pin2">${L('أعد كتابته', 'Repeat it')}</label><input id="pin2" name="pin2" class="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" required>${err}<button class="btn">${L('متابعة', 'Continue')}</button>`);
+export const unlock = () => gate('unlock', html`<h1>${L('أهلاً', 'Welcome')} ${me().first}</h1>
+  <label for="pin">${L('أدخل رقمك السري', 'Enter your PIN')}</label><input id="pin" name="pin" class="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" required>${err}<button class="btn">${L('دخول', 'Open')}</button>
+  <button type="button" class="btn text" data-act="forgot">${L('نسيت الرقم السري', 'Forgot PIN')}</button>`);
+export const failed = () => html`<main class="gate">${logo}<p>${S.fail}</p><button class="btn" data-act="retry">${L('إعادة المحاولة', 'Try again')}</button></main>`;
+export const loading = () => html`<main class="gate">${logo}<p class="mut">${L('لحظة…', 'One moment…')}</p></main>`;
+
+const profileFields = (p) => html`<div class="two"><div><label for="first">${L('الاسم الأول', 'First name')}</label><input id="first" name="first" maxlength="20" autocomplete="given-name" value="${p?.first}" required></div>
+  <div><label for="last">${L('الاسم الأخير', 'Last name')}</label><input id="last" name="last" maxlength="20" autocomplete="family-name" value="${p?.last}" required></div></div>
+  <label>${L('رقم الجوال', 'Mobile number')}</label><p class="fixed"><bdi dir="ltr">${showPhone(p?.phone || S.phone)}</bdi> <span class="pos">${icon('check')} ${L('موثّق', 'Verified')}</span></p>
+  <label for="bank_account">${L('حسابك البنكي (اختياري)', 'Bank account (optional)')}</label><p class="mut small" id="bh">${L('أضف حسابك ليتمكن الأشخاص من تحويل الأموال إليك.', 'Add it so people can transfer money to you.')}</p>
+  <input id="bank_account" name="bank_account" class="ltr" maxlength="34" autocomplete="off" aria-describedby="bh" placeholder="SA…" value="${p?.bank_account}">
+  <label for="bank_name">${L('نوع حسابك البنكي (اختياري)', 'Bank (optional)')}</label><select id="bank_name" name="bank_name"><option value="">${L('اختر البنك', 'Choose the bank')}</option>${BANKS.map((b) => html`<option ${p?.bank_name === b ? html`selected` : ''}>${b}</option>`)}</select>`;
+export const register = () => gate('register', html`<h1>${L('عرّفنا بنفسك', 'About you')}</h1>${profileFields()}${err}<button class="btn">${L('متابعة', 'Continue')}</button>`);
+
+// ───────────── الإطار ─────────────
+function header() {
+  const n = S.st.events.filter((e) => e.id > me().read_event && !isMe(e.actor)).length;
+  return html`<header class="top"><a href="#/home" class="hi"><img src="assets/icon-192.png" width="40" height="40" alt=""><span>${L('أهلاً', 'Hello')} <b>${me().first}</b></span></a>
+    <a class="round" href="#/log" aria-label="${L('السجل والتنبيهات', 'Activity')}${n ? ` (${n})` : ''}">${icon('bell')}${n ? html`<i class="badge">${n > 99 ? '99+' : n}</i>` : ''}</a></header>`;
+}
+function nav() {
+  const b = (r, i, t, on = [r]) => html`<a href="#/${r}" class="${on.includes(S.route.name) ? 'on' : ''}" ${on.includes(S.route.name) ? html`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`;
+  return html`<nav class="nav" aria-label="${L('التنقل', 'Navigation')}">${b('home', 'user', L('حسابي', 'Account'), ['home', 'log'])}${b('pay', 'repay', L('السداد', 'Repay'))}
+    <button class="mid" data-act="sheet" data-s="add"><i>${icon('plus')}</i><span>${L('تسجيل', 'Record')}</span></button>
+    ${b('qattas', 'qatta', L('القَطة', 'Qatta'), ['qattas', 'qatta'])}${b('more', 'more', L('المزيد', 'More'), ['more', 'people', 'statement', 'account'])}</nav>`;
+}
+const back = (to, t) => html`<div class="back"><a class="round" href="#/${to}" aria-label="${L('رجوع', 'Back')}">${icon('back', 'flip')}</a><h1>${t}</h1></div>`;
+
+// ───────────── الرئيسية ─────────────
+function inbox() {
+  const out = [];
+  for (const p of S.st.people.filter((x) => x.incoming && x.status === 'pending')) out.push(html`<li>${avatar(p.name)}<div class="grow"><b>${p.name}</b><small>${L('يطلب إضافتك', 'wants to add you')} · <bdi dir="ltr">${showPhone(p.phone)}</bdi></small></div>
+    <button class="btn mini ghost" data-act="person-no" data-id="${p.id}">${L('رفض', 'Decline')}</button><button class="btn mini" data-act="person-yes" data-id="${p.id}">${L('قبول', 'Accept')}</button></li>`);
+  for (const q of S.st.qattas.filter((x) => x.invited)) out.push(html`<li><span class="av">${icon('qatta')}</span><div class="grow"><b>${q.name}</b><small>${q.owner_name} ${L('يدعوك إلى القَطة', 'invites you to this qatta')}</small></div>
+    <button class="btn mini ghost" data-act="qatta-no" data-id="${q.id}">${L('رفض', 'Decline')}</button><button class="btn mini" data-act="qatta-yes" data-id="${q.id}">${L('قبول', 'Accept')}</button></li>`);
+  for (const d of S.st.debts) {
+    if (!d.mine && d.status === 'pending') out.push(html`<li>${avatar(d.name)}<div class="grow"><b>${d.name}</b><small>${L('يطلب ديناً', 'asks for')} ${money(d.amount)} · ${daysWord(d.days)}</small></div><button class="btn mini" data-act="sheet" data-s="respond" data-id="${d.id}">${L('الرد', 'Reply')}</button></li>`);
+    if (!d.mine) for (const p of waiting(d)) out.push(html`<li>${avatar(d.name)}<div class="grow"><b>${d.name}</b><small>${L('يقول إنه سدد', 'says they paid')} ${money(p.amount)}</small></div><button class="btn mini" data-act="sheet" data-s="confirm" data-id="${p.id}">${L('تأكيد', 'Confirm')}</button></li>`);
+  }
+  for (const q of openQattas()) for (const s of q.to_confirm) out.push(html`<li><span class="av">${icon('qatta')}</span><div class="grow"><b>${s.name}</b><small>${L('حوّل لك', 'sent you')} ${money(s.amount)} · ${q.name}</small></div><button class="btn mini" data-act="sheet" data-s="confirm-settle" data-id="${s.id}">${L('تأكيد', 'Confirm')}</button></li>`);
+  return out.length ? html`<section class="card wait"><h2>${L('بانتظار ردك', 'Waiting for you')}</h2><ul class="list">${out}</ul></section>` : '';
+}
+const debtRow = (d) => html`<li><button class="row" data-act="sheet" data-s="debt" data-id="${d.id}">${avatar(d.name)}<div class="grow"><b>${d.name}</b>
+  <small>${d.status === 'pending' ? html`<span class="gold">${d.mine ? L('بانتظار موافقته', 'Waiting for approval') : L('بانتظار ردك', 'Waiting for you')}</span>` : due(d)}${d.note ? ` · ${d.note}` : ''}</small>
+  ${waitSum(d) ? html`<small class="gold">${num(waitSum(d))} ${cur()} ${L('بانتظار التأكيد', 'awaiting confirmation')}</small>` : ''}
+  ${d.paid ? html`<span class="bar"><i style="width:${Math.round(d.paid / d.amount * 100)}%"></i></span>` : ''}</div>${money(rem(d))}</button></li>`;
+function home() {
+  const items = S.st.debts.filter((d) => d.mine === (S.tab === 'owe') && ['active', 'pending'].includes(d.status));
+  const qs = openQattas().filter((q) => !q.closed || q.net);
+  return html`${inbox()}
+  <div class="two sums"><button class="card" data-act="tab" data-v="owe"><small>${L('عليّ', 'I owe')}</small><strong class="${sum(true) ? 'neg' : ''}">${num(sum(true))}</strong></button>
+    <button class="card" data-act="tab" data-v="owed"><small>${L('لي', 'Owed to me')}</small><strong class="${sum(false) ? 'pos' : ''}">${num(sum(false))}</strong></button></div>
+  <section class="card qcard"><div class="head"><h2>${icon('qatta')} ${L('القَطة', 'Qatta')}</h2>${qs.length ? html`<span>${L('رصيدي', 'My balance')} ${signed(qnet())}</span>` : ''}</div>
+    ${qs.length ? html`<ul class="list">${qs.slice(0, 3).map(qattaRow)}</ul><div class="acts"><a class="btn mini ghost" href="#/qattas">${L('كل القَطّات', 'All qattas')}</a><button class="btn mini" data-act="sheet" data-s="new-qatta">${L('قَطة جديدة', 'New qatta')}</button></div>`
+      : html`<p class="mut">${L('اجمع أصحابك في قَطة، وسجّل من دفع، وكاتب يحسب نصيب كل واحد.', 'Bring friends together, record who paid, and Katib works out each share.')}</p><button class="btn" data-act="sheet" data-s="new-qatta">${L('إنشاء قَطة', 'Create a qatta')}</button>`}</section>
+  <section class="card"><div class="tabs" role="tablist"><button role="tab" aria-selected="${S.tab === 'owe' ? 'true' : 'false'}" data-act="tab" data-v="owe">${L('أدين لهم', 'I owe')}</button><button role="tab" aria-selected="${S.tab === 'owed' ? 'true' : 'false'}" data-act="tab" data-v="owed">${L('يدينون لي', 'Owed to me')}</button></div>
+    ${items.length ? html`<ul class="list">${items.map(debtRow)}</ul>` : empty(S.tab === 'owe' ? L('لا ديون عليك.', 'You owe nothing.') : L('لا أحد مدين لك.', 'Nobody owes you.'))}</section>`;
+}
+
+// ───────────── السداد ─────────────
+function pay() {
+  const ds = active().filter((d) => d.mine);
+  const qs = openQattas().filter((q) => q.net < 0);
+  return html`<h1>${L('السداد', 'Repay')}</h1><section class="card">${ds.length ? html`<ul class="list">${ds.map((d) => html`<li>${avatar(d.name)}<div class="grow"><b>${d.name}</b><small>${due(d)}</small>${waitSum(d) ? html`<small class="gold">${num(waitSum(d))} ${L('بانتظار تأكيده', 'awaiting confirmation')}</small>` : ''}</div>${money(rem(d))}
+    ${rem(d) > waitSum(d) ? html`<button class="btn mini" data-act="sheet" data-s="repay" data-id="${d.id}">${L('سداد', 'Repay')}</button>` : ''}</li>`)}</ul>` : empty(L('لا توجد ديون للسداد.', 'Nothing to repay.'))}</section>
+    ${qs.length ? html`<section class="card"><h2>${L('عليّ في القَطّات', 'Owed in qattas')}</h2><ul class="list">${qs.map(qattaRow)}</ul></section>` : ''}`;
+}
+
+// ───────────── القَطة ─────────────
+const qattaRow = (q) => html`<li><a class="row" href="#/qatta/${q.id}"><span class="av">${icon('qatta')}</span><div class="grow"><b>${q.name}</b><small>${q.closed ? L('مغلقة · ', 'Closed · ') : ''}${L('المشتركون', 'Members')}: ${q.members} · ${L('المجموع', 'Total')} ${num(q.total)}</small></div>${signed(q.net)}</a></li>`;
+const qattas = () => html`<div class="head"><h1>${L('القَطة', 'Qatta')}</h1><button class="btn mini" data-act="sheet" data-s="new-qatta">${icon('plus')} ${L('قَطة جديدة', 'New qatta')}</button></div>${inbox()}
+  <section class="card">${openQattas().length ? html`<ul class="list">${openQattas().map(qattaRow)}</ul>` : empty(L('لا توجد قَطّات. أنشئ واحدة وادعُ أصحابك إليها.', 'No qattas yet. Create one and invite your friends.'))}</section>`;
+
+function qatta() {
+  const q = S.q;
+  if (!q || q.id !== S.route.id) return html`${back('qattas', L('القَطة', 'Qatta'))}<p class="empty">${S.fail || L('لحظة…', 'One moment…')}</p>`;
+  const mine = q.members.find((m) => isMe(m.user)), total = q.entries.filter((e) => !e.voided).reduce((a, e) => a + e.amount, 0);
+  const max = Math.max(1, ...q.members.map((m) => m.share)), tr = transfers(q.members);
+  const pend = q.settlements.filter((s) => s.status === 'pending');
+  const tone = mine.net > 0 ? 'pos' : mine.net < 0 ? 'neg' : 'zero';
+  return html`<div class="back"><a class="round" href="#/qattas" aria-label="${L('رجوع', 'Back')}">${icon('back', 'flip')}</a><h1>${q.name}</h1><button class="round" data-act="sheet" data-s="qatta-settings" aria-label="${L('إعدادات القَطة', 'Qatta settings')}">${icon('gear')}</button></div>
+  <section class="hero ${tone}"><small>${mine.net > 0 ? L('لي في القَطة', 'Owed to me') : mine.net < 0 ? L('عليّ في القَطة', 'I owe') : L('رصيدي متوازن', 'I am settled')}</small><strong><bdi dir="ltr">${num(mine.net, true)}</bdi> <small>${cur()}</small></strong>
+    <p>${L('مجموع القَطة', 'Qatta total')} ${money(total)}</p></section>
+  <div class="acts big">${q.can_record ? html`<button class="btn" data-act="sheet" data-s="entry">${icon('plus')} ${L('تسجيلة', 'Add entry')}</button>` : ''}
+    ${mine.net < 0 ? html`<button class="btn ghost" data-act="sheet" data-s="settle">${icon('repay')} ${L('تسديد', 'Settle')}</button>` : ''}<button class="btn ghost" data-act="receipt">${icon('download')} ${L('تنزيل السجل', 'Download')}</button></div>
+  ${q.closed ? html`<p class="note">${L('القَطة مغلقة: لا تسجيلات جديدة، والتسديد متاح.', 'Closed: no new entries, settling is still possible.')}</p>` : ''}
+  ${pend.length ? html`<section class="card wait"><h2>${L('تحويلات بانتظار التأكيد', 'Transfers awaiting confirmation')}</h2><ul class="list">${pend.map((s) => html`<li><div class="grow"><b>${L('من', 'From')} ${who(s.from, s.from_name)} ${L('إلى', 'to')} ${who(s.to, s.to_name)}</b><small>${dateTime(s.at)}</small></div>${money(s.amount)}${isMe(s.to) ? html`<button class="btn mini" data-act="sheet" data-s="confirm-settle" data-id="${s.id}">${L('تأكيد', 'Confirm')}</button>` : ''}</li>`)}</ul></section>` : ''}
+  <section class="card"><h2>${L('المشتركون وقَطّتهم', 'Members and shares')}</h2><ul class="list">${q.members.map((m) => html`<li><button class="row" data-act="sheet" data-s="member" data-id="${m.id}">${avatar(m.name || showPhone(m.phone), isMe(m.user))}<div class="grow"><b>${m.user || m.name ? who(m.user, m.name) : m.phone ? html`<bdi dir="ltr">${showPhone(m.phone)}</bdi>` : L('مدعو', 'Invited')}</b>
+    ${m.status === 'invited' ? html`<small class="gold">${L('لم يقبل الدعوة بعد', 'Has not accepted yet')}</small>` : html`<small>${L('القَطة', 'Share')} ${num(m.share)} · ${L('المدفوع', 'Paid')} ${num(m.paid)}${m.status === 'left' ? L(' · خرج', ' · Left') : ''}</small><span class="bar"><i style="width:${Math.round(m.share / max * 100)}%"></i></span>`}</div>${m.status === 'invited' ? '' : signed(m.net)}</button></li>`)}</ul></section>
+  ${tr.length ? html`<section class="card"><h2>${L('من يحوّل لمن', 'Who pays whom')}</h2><ul class="list">${tr.map((x) => html`<li><div class="grow"><b>${who(x.from.user, x.from.name)}</b> <span class="mut">${L('إلى', 'to')}</span> <b>${who(x.to.user, x.to.name)}</b></div>${money(x.amount)}</li>`)}</ul></section>` : ''}
+  <section class="card"><h2>${L('التسجيلات', 'Entries')}</h2>${q.entries.length ? html`<ul class="list">${q.entries.map((e) => html`<li class="${e.voided ? 'void' : ''}"><button class="row" data-act="sheet" data-s="entry-info" data-id="${e.id}"><span class="av">${icon(e.icon || 'receipt')}</span><div class="grow"><b>${reasonText(e)}</b>
+    <small>${e.voided ? L('ملغاة · ', 'Voided · ') : ''}${L('دفعها', 'Paid by')} ${who(e.payer, e.payer_name)} · ${splitText(e, q)}</small></div>${money(e.amount)}</button></li>`)}</ul>` : empty(q.can_record ? L('لا تسجيلات بعد. سجّل أول مشترياتكم.', 'No entries yet. Record your first purchase.') : L('لا تسجيلات بعد.', 'No entries yet.'))}</section>`;
+}
+function splitText(e, q) {
+  if (e.shares.length === 1) return L('على ', 'For ') + who(e.shares[0].user, e.shares[0].name);
+  return e.shares.length === q.members.filter((m) => m.status === 'active').length ? L('على الكل', 'For everyone') : L(`مقسومة على ${e.shares.length}`, `Split by ${e.shares.length}`);
+}
+
+// ───────────── السجل ─────────────
+const EV = {
+  person_invite: ['طلب إضافة', 'Add request'], person_accept: ['قبول إضافة', 'Add accepted'], debt_request: ['طلب دين', 'Debt request'], debt_accept: ['قبول دين', 'Debt accepted'],
+  debt_reject: ['رفض دين', 'Debt rejected'], debt_cancel: ['سحب طلب دين', 'Request withdrawn'], debt_extend: ['تمديد المهلة', 'Term extended'], pay: ['سداد بانتظار التأكيد', 'Repayment, unconfirmed'], pay_confirm: ['تأكيد سداد', 'Repayment confirmed'],
+  pay_reject: ['سداد لم يؤكَّد', 'Repayment rejected'], qatta_create: ['إنشاء قَطة', 'Qatta created'], qatta_invite: ['دعوة إلى قَطة', 'Qatta invite'], qatta_join: ['انضمام إلى قَطة', 'Joined a qatta'], qatta_leave: ['خروج من قَطة', 'Left a qatta'],
+  qatta_close: ['إغلاق قَطة', 'Qatta closed'], qatta_open: ['إعادة فتح قَطة', 'Qatta reopened'], entry: ['تسجيلة في قَطة', 'Qatta entry'], entry_void: ['إلغاء تسجيلة', 'Entry voided'], settle: ['تحويل بانتظار التأكيد', 'Transfer, unconfirmed'],
+  settle_confirm: ['تأكيد تحويل', 'Transfer confirmed'], settle_reject: ['تحويل لم يؤكَّد', 'Transfer rejected'],
+};
+function log() {
+  const f = S.route.id, items = S.st.events.filter((e) => !f || e.actor === f || (e.other === f));
+  const fp = f && person(f);
+  return html`${back('home', L('سجل العمليات', 'Activity'))}${f ? html`<a class="chip-link" href="#/log">${fp?.name || L('شخص', 'Person')} ${icon('close')}</a>` : ''}
+  <section class="card">${items.length ? html`<ul class="list">${items.map((e) => { const inQ = e.kind.startsWith('entry'); return html`<li class="${e.id > S.readFrom && !isMe(e.actor) ? 'new' : ''}"><div class="grow"><b>${L(...(EV[e.kind] || [e.kind, e.kind]))}</b>
+    <small>${who(e.actor, e.actor_name)}${e.other && e.other !== e.actor && !inQ ? html` ${L('إلى', 'to')} ${who(e.other, e.other_name)}` : ''}${e.qatta_name ? html` · ${e.qatta_name}` : ''}</small><small>${dateTime(e.at)}</small></div>
+    ${e.amount ? money(e.amount) : e.days ? html`<span class="amt">+${daysWord(e.days)}</span>` : ''}</li>`; })}</ul>` : empty(L('لا توجد عمليات.', 'No activity yet.'))}</section>`;
+}
+
+// ───────────── المزيد ─────────────
+const item = (href, i, t) => html`<li><a class="row" href="${href}"><span class="av">${icon(i)}</span><b class="grow">${t}</b>${icon('next', 'flip mut')}</a></li>`;
+const act = (a, i, t) => html`<li><button class="row" data-act="${a}"><span class="av">${icon(i)}</span><b class="grow">${t}</b></button></li>`;
+const more = () => html`<h1>${L('المزيد', 'More')}</h1><section class="card"><ul class="list">${item('#/people', 'people', L('الأشخاص المضافون', 'People'))}${item('#/account', 'user', L('معلوماتي وحسابي البنكي', 'My details and bank'))}${item('#/statement', 'statement', L('كشف الحساب', 'Statement'))}${item('#/log', 'receipt', L('سجل العمليات', 'Activity'))}</ul></section>
+  <section class="card"><ul class="list">${act('share', 'share', L('مشاركة كاتب', 'Share Katib'))}<li><span class="av">${icon('lang')}</span><b class="grow">${L('اللغة', 'Language')}</b><div class="chips tight">${[['ar', 'عربي'], ['en', 'English']].map(([v, t]) => html`<button class="chip-btn ${getLang() === v ? 'on' : ''}" aria-pressed="${getLang() === v ? 'true' : 'false'}" data-act="lang" data-v="${v}">${t}</button>`)}</div></li>
+  ${act('forgot', 'lock', L('تغيير الرقم السري', 'Change PIN'))}${act('signout', 'out', L('تسجيل الخروج', 'Sign out'))}</ul></section>`;
+function people() {
+  const ps = S.st.people.filter((p) => !(p.incoming && p.status === 'pending'));
+  return html`${back('more', L('الأشخاص المضافون', 'People'))}${inbox()}<section class="card">${ps.length ? html`<ul class="list">${ps.map((p) => p.status === 'accepted' ? html`<li><button class="row" data-act="sheet" data-s="person" data-id="${p.user}">${avatar(p.name)}<div class="grow"><b>${p.name}</b><small><bdi dir="ltr">${showPhone(p.phone)}</bdi></small></div>${icon('next', 'flip mut')}</button></li>`
+    : html`<li>${avatar('؟')}<div class="grow"><b><bdi dir="ltr">${showPhone(p.phone)}</bdi></b><small class="gold">${L('بانتظار موافقته', 'Waiting for approval')}</small></div><button class="btn mini ghost" data-act="send-link">${L('أرسل له الرابط', 'Send link')}</button></li>`)}</ul>` : empty(L('أضف شخصاً برقم جواله لتبدأ التسجيل معه.', 'Add someone by mobile number to start.'))}</section>
+  <button class="btn" data-act="sheet" data-s="add-person">${icon('userplus')} ${L('إضافة شخص', 'Add person')}</button>`;
+}
+function statement() {
+  const by = new Map();
+  for (const d of active()) { const r = by.get(d.user) || { name: d.name, owe: 0, owed: 0 }; r[d.mine ? 'owe' : 'owed'] += rem(d); by.set(d.user, r); }
+  return html`${back('more', L('كشف الحساب', 'Statement'))}<section class="card"><ul class="list">${[...by.values()].map((r) => html`<li>${avatar(r.name)}<div class="grow"><b>${r.name}</b><small>${L('عليّ', 'I owe')} ${num(r.owe)} · ${L('لي', 'Owed')} ${num(r.owed)}</small></div>${signed(r.owed - r.owe)}</li>`)}
+    ${openQattas().filter((q) => q.net).map(qattaRow)}<li class="total"><b class="grow">${L('الصافي', 'Net')}</b>${signed(sum(false) - sum(true) + qnet())}</li></ul></section>`;
+}
+const account = () => html`${back('more', L('معلوماتي', 'My details'))}<form class="card" data-form="profile" novalidate>${profileFields(me())}${err}<button class="btn">${L('حفظ', 'Save')}</button></form>`;
+
+const PAGES = { home, pay, qattas, qatta, log, more, people, statement, account };
+export const isPage = (n) => n in PAGES;
+export const page = () => html`${header()}<main class="page">${PAGES[S.route.name]()}</main>${nav()}`;
+
+// ───────────── النوافذ السفلية ─────────────
+const debt = (id) => S.st.debts.find((d) => d.id === id);
+const line = (a, b) => html`<div class="line"><span class="mut">${a}</span><span>${b}</span></div>`;
+const memberChip = (type, name, m, on) => html`<label class="chip"><input type="${type}" name="${name}" value="${m.user}" ${on ? html`checked` : ''}><span>${who(m.user, m.name)}</span></label>`;
+const invitees = () => html`${friends().length ? html`<fieldset><legend>${L('من الأشخاص المضافين', 'From your people')}</legend><div class="chips">${friends().filter((p) => !S.inQatta?.has(p.phone)).map((p) => html`<label class="chip"><input type="checkbox" name="phones" value="${p.phone}"><span>${p.name}</span></label>`)}</div></fieldset>` : ''}
+  <label for="others">${L('أرقام أخرى، كل رقم في سطر', 'Other numbers, one per line')}</label><textarea id="others" name="others" class="ltr" rows="2" inputmode="tel" placeholder="05xxxxxxxx"></textarea>`;
+const modes = (mode) => html`<fieldset><legend>${L('من يسجّل المشتريات؟', 'Who can record purchases?')}</legend><div class="chips"><label class="chip"><input type="radio" name="mode" value="all" ${mode === 'all' ? html`checked` : ''}><span>${L('كل المشتركين', 'Everyone')}</span></label>
+  <label class="chip"><input type="radio" name="mode" value="selected" ${mode !== 'all' ? html`checked` : ''}><span>${L('أشخاص أحددهم', 'People I choose')}</span></label></div></fieldset>`;
+
+export const SHEETS = {
+  add: () => { const qs = openQattas().filter((q) => q.can_record); return html`${title(L('ماذا تريد أن تسجّل؟', 'What do you want to record?'))}<ul class="list"><li><button class="row" data-act="sheet" data-s="new-debt"><span class="av">${icon('debt')}</span><div class="grow"><b>${L('طلب دين', 'Ask for a debt')}</b><small>${L('مبلغ أستلفه من شخص', 'Money I borrow from someone')}</small></div></button></li>
+    ${qs.map((q) => html`<li><button class="row" data-act="entry-in" data-id="${q.id}"><span class="av">${icon('receipt')}</span><div class="grow"><b>${L('تسجيلة في', 'Entry in')} ${q.name}</b></div></button></li>`)}
+    <li><button class="row" data-act="sheet" data-s="new-qatta"><span class="av">${icon('qatta')}</span><div class="grow"><b>${L('قَطة جديدة', 'New qatta')}</b><small>${L('مصاريف مشتركة بين أصحاب', 'Shared costs between friends')}</small></div></button></li></ul>${closeBtn()}`; },
+  'new-debt': () => friends().length ? html`${title(L('طلب دين', 'Ask for a debt'), L('يُسجَّل الدين عليك بعد موافقة صاحبه.', 'It is recorded once the lender accepts.'))}<form data-form="new-debt" novalidate><fieldset><legend>${L('من الدائن؟', 'Who is lending?')}</legend><div class="chips">${friends().map((p) => html`<label class="chip"><input type="radio" name="who" value="${p.user}" ${S.arg === p.user ? html`checked` : ''}><span>${p.name}</span></label>`)}</div></fieldset>
+    ${amountField()}<label for="note">${L('ملاحظة (اختياري)', 'Note (optional)')}</label><input id="note" name="note" maxlength="60">${terms()}${err}<button class="btn">${L('إرسال الطلب', 'Send request')}</button>${closeBtn()}</form>`
+    : html`${title(L('طلب دين', 'Ask for a debt'))}${empty(L('أضف الشخص برقم جواله أولاً، وبعد موافقته تسجّل الدين معه.', 'Add the person by mobile number first. Once they accept you can record a debt.'))}<button class="btn" data-act="sheet" data-s="add-person">${L('إضافة شخص', 'Add person')}</button>${closeBtn()}`,
+  'add-person': () => html`${title(L('إضافة شخص', 'Add person'), L('تصله دعوة، ويُضاف بعد موافقته.', 'They get an invite and are added once they accept.'))}<form data-form="add-person" novalidate><label for="phone">${L('رقم الجوال', 'Mobile number')}</label><input id="phone" name="phone" class="ltr big" type="tel" inputmode="tel" placeholder="05xxxxxxxx" required>${err}<button class="btn">${L('إرسال الدعوة', 'Send invite')}</button>
+    ${navigator.contacts?.select ? html`<button type="button" class="btn ghost" data-act="contacts">${L('من جهات الاتصال', 'From contacts')}</button>` : ''}${closeBtn()}</form>`,
+  invited: () => html`${title(L('سُجّلت الدعوة', 'Invite saved'), L('ستظهر له عند دخوله إلى كاتب برقم جواله. أرسل له الرابط ليصل بسرعة.', 'They will see it when they sign in with their number. Send them the link.'))}<button class="btn" data-act="send-link">${icon('share')} ${L('أرسل له الرابط', 'Send the link')}</button>${closeBtn(L('تم', 'Done'))}`,
+  debt: () => { const d = debt(S.arg), me_ = L('أنا', 'Me'); return html`${title(L('وثيقة دين', 'Debt record'))}<p class="verse sm" lang="ar" dir="rtl">وَلْيَكْتُب بَّيْنَكُمْ كَاتِبٌ بِالْعَدْلِ</p>
+    ${line(L('الدائن', 'Lender'), d.mine ? d.name : me_)}${line(L('المدين', 'Borrower'), d.mine ? me_ : d.name)}${line(L('المبلغ', 'Amount'), money(d.amount))}${line(L('المسدد', 'Repaid'), money(d.paid))}${line(L('المتبقي', 'Remaining'), money(rem(d)))}${waitSum(d) ? line(L('سداد بانتظار التأكيد', 'Awaiting confirmation'), money(waitSum(d))) : ''}
+    ${line(L('سُجّل في', 'Recorded'), dateTime(d.at))}${d.due ? line(L('الاستحقاق', 'Due'), dateOnly(d.due)) : line(L('المهلة', 'Term'), daysWord(d.days))}${d.note ? line(L('ملاحظة', 'Note'), d.note) : ''}
+    <div class="stack">${d.status === 'pending' ? d.mine ? html`<button class="btn bad" data-act="cancel-debt" data-id="${d.id}">${L('سحب الطلب', 'Withdraw request')}</button>` : html`<button class="btn" data-act="sheet" data-s="respond" data-id="${d.id}">${L('الرد على الطلب', 'Reply')}</button>` : ''}
+    ${d.status === 'active' ? d.mine ? rem(d) > waitSum(d) ? html`<button class="btn" data-act="sheet" data-s="repay" data-id="${d.id}">${L('سداد', 'Repay')}</button>` : '' : html`<button class="btn ghost" data-act="sheet" data-s="extend" data-id="${d.id}">${L('تمديد المهلة', 'Extend term')}</button>` : ''}${closeBtn(L('إغلاق', 'Close'))}</div>`; },
+  respond: () => { const d = debt(S.arg); return html`${title(L('طلب دين من ', 'Debt request from ') + d.name)}<p class="sumline">${money(d.amount)}</p>${line(L('المهلة', 'Term'), daysWord(d.days))}${d.note ? line(L('ملاحظة', 'Note'), d.note) : ''}<form data-form="respond" novalidate>${pin()}${err}<button class="btn" value="1">${L('قبول وتسجيل الدين', 'Accept and record')}</button><button class="btn bad" value="0">${L('رفض', 'Reject')}</button></form>`; },
+  repay: () => { const d = debt(S.arg), left = rem(d) - waitSum(d); return html`${title(L('سداد إلى ', 'Repay ') + d.name, L('حوّل المبلغ ثم سجّله هنا. يُخصم من دينك بعد أن يؤكد استلامه.', 'Transfer the money, then record it. It is deducted once they confirm.'))}${bankBox(person(d.user))}<form data-form="repay" novalidate>${amountField(left, left)}${pin()}${err}<button class="btn">${L('تسجيل السداد', 'Record repayment')}</button>${closeBtn()}</form>`; },
+  confirm: () => { const d = S.st.debts.find((x) => x.payments.some((p) => p.id === S.arg)), p = d.payments.find((x) => x.id === S.arg); return html`${title(L('هل استلمت المبلغ من ', 'Did you receive this from ') + d.name + L('؟', '?'))}<p class="sumline">${money(p.amount)}</p><form data-form="confirm" novalidate>${pin()}${err}<button class="btn" value="1">${L('نعم، استلمته', 'Yes, received')}</button><button class="btn bad" value="0">${L('لم يصلني', 'Not received')}</button></form>`; },
+  'confirm-settle': () => { let s = S.q?.settlements.find((x) => x.id === S.arg), name = s?.from_name; for (const q of openQattas()) for (const c of q.to_confirm) if (c.id === S.arg) { s = c; name = c.name; } return html`${title(L('هل استلمت المبلغ من ', 'Did you receive this from ') + name + L('؟', '?'))}<p class="sumline">${money(s.amount)}</p><form data-form="confirm-settle" novalidate>${pin()}${err}<button class="btn" value="1">${L('نعم، استلمته', 'Yes, received')}</button><button class="btn bad" value="0">${L('لم يصلني', 'Not received')}</button></form>`; },
+  extend: () => { const d = debt(S.arg); return html`${title(L('تمديد المهلة لـ ', 'Extend term for ') + d.name, L('التمديد يزيد الأيام ولا ينقصها.', 'Extending only adds days.'))}<form data-form="extend" novalidate>${terms()}${pin()}${err}<button class="btn">${L('تمديد', 'Extend')}</button>${closeBtn()}</form>`; },
+  person: () => { const p = person(S.arg), ds = active().filter((d) => d.user === p.user); return html`${title(p.name)}<p class="mut"><bdi dir="ltr">${showPhone(p.phone)}</bdi></p>${bankBox(p)}${ds.map((d) => html`<div class="line"><span>${d.mine ? L('عليّ', 'I owe') : L('لي', 'Owed to me')} ${money(rem(d))} <small class="mut">${due(d)}</small></span><button class="btn mini ghost" data-act="sheet" data-s="debt" data-id="${d.id}">${L('عرض', 'View')}</button></div>`)}
+    <form data-form="alias" novalidate><label for="alias">${L('الاسم الذي يظهر لك', 'Name shown to you')}</label><div class="join"><input id="alias" name="alias" maxlength="30" value="${p.name}"><button class="btn mini">${L('حفظ', 'Save')}</button></div>${err}</form>
+    <div class="stack"><button class="btn" data-act="sheet" data-s="new-debt" data-id="${p.user}">${L('طلب دين منه', 'Ask for a debt')}</button><button class="btn ghost" data-act="go" data-v="log/${p.user}">${L('السجل بيننا', 'Our history')}</button>${closeBtn(L('إغلاق', 'Close'))}</div>`; },
+  'new-qatta': () => html`${title(L('قَطة جديدة', 'New qatta'))}<form data-form="new-qatta" novalidate><label for="name">${L('اسم القَطة', 'Qatta name')}</label><input id="name" name="name" maxlength="30" placeholder="${L('مثل: رحلة أبها', 'e.g. Abha trip')}" required>${invitees()}<p class="mut small">${L('لا يُحسب على أحد شيء قبل أن يوافق على الدعوة.', 'Nobody is charged anything before accepting.')}</p>${modes('all')}<p class="mut small">${L('الأشخاص المسموح لهم تحددهم من إعدادات القَطة.', 'You choose the allowed people in the qatta settings.')}</p>${err}<button class="btn">${L('إنشاء القَطة', 'Create qatta')}</button>${closeBtn()}</form>`,
+  'qatta-settings': () => { const q = S.q, own = isMe(q.owner), mine = q.members.find((m) => isMe(m.user)); return html`${title(L('إعدادات القَطة', 'Qatta settings'))}${own ? html`<form data-form="qatta-settings" novalidate><label for="name">${L('اسم القَطة', 'Qatta name')}</label><input id="name" name="name" maxlength="30" value="${q.name}" required>${modes(q.mode)}
+      <div class="recorders">${q.members.filter((m) => !isMe(m.user) && m.status !== 'left').length ? html`<div class="chips">${q.members.filter((m) => !isMe(m.user) && m.status !== 'left').map((m) => html`<label class="chip"><input type="checkbox" name="rec" value="${m.id}" ${m.can_record ? html`checked` : ''}><span>${m.name || showPhone(m.phone)}</span></label>`)}</div>` : html`<p class="mut small">${L('أنت وحدك تسجّل حتى تدعو أشخاصاً.', 'Only you can record until you invite people.')}</p>`}</div>${err}<button class="btn">${L('حفظ', 'Save')}</button></form>
+      <div class="stack">${q.closed ? '' : html`<button class="btn ghost" data-act="sheet" data-s="qatta-invite">${icon('userplus')} ${L('دعوة أشخاص', 'Invite people')}</button>`}<button class="btn ghost" data-act="toggle-close">${q.closed ? L('إعادة فتح القَطة', 'Reopen qatta') : L('إغلاق القَطة', 'Close qatta')}</button>${closeBtn(L('إلغاء', 'Cancel'))}</div>`
+    : html`${line(L('المنشئ', 'Owner'), q.members.find((m) => m.user === q.owner)?.name)}${line(L('التسجيل', 'Recording'), q.can_record ? L('مسموح لك', 'You can record') : L('غير مسموح لك', 'Not allowed for you'))}<p class="err" role="alert"></p><div class="stack"><button class="btn bad" data-act="remove-member" data-id="${mine.id}">${L('الخروج من القَطة', 'Leave qatta')}</button>${closeBtn(L('إغلاق', 'Close'))}</div>`}`; },
+  'qatta-invite': () => html`${title(L('دعوة إلى ', 'Invite to ') + S.q.name)}<form data-form="qatta-invite" novalidate>${invitees()}${err}<button class="btn">${L('إرسال الدعوات', 'Send invites')}</button>${closeBtn()}</form>`,
+  member: () => { const q = S.q, m = q.members.find((x) => x.id === S.arg), mine = isMe(m.user); return html`${title(m.user || m.name ? who(m.user, m.name) : showPhone(m.phone) || L('مدعو', 'Invited'))}${m.status === 'invited' ? html`<p class="gold">${L('لم يقبل الدعوة بعد', 'Has not accepted yet')}</p>` : html`${line(L('القَطة', 'Share'), money(m.share))}${line(L('المدفوع', 'Paid'), money(m.paid))}${line(L('الرصيد', 'Balance'), signed(m.net))}${mine ? '' : bankBox(m)}`}
+    <p class="err" role="alert"></p><div class="stack">${m.status === 'invited' && isMe(q.owner) ? html`<button class="btn ghost" data-act="send-link">${L('أرسل له الرابط', 'Send link')}</button><button class="btn bad" data-act="remove-member" data-id="${m.id}">${L('سحب الدعوة', 'Withdraw invite')}</button>` : ''}${m.status === 'active' && isMe(q.owner) && !mine ? html`<button class="btn bad" data-act="remove-member" data-id="${m.id}">${L('إخراج من القَطة', 'Remove from qatta')}</button>` : ''}${closeBtn(L('إغلاق', 'Close'))}</div>`; },
+  entry: () => { const ms = S.q.members.filter((m) => m.status === 'active'); return html`${title(L('تسجيلة في ', 'Entry in ') + S.q.name)}<form data-form="entry" novalidate>${amountField()}
+    <fieldset><legend>${L('السبب', 'Reason')}</legend><div class="reasons">${Object.entries(REASONS).map(([k, t]) => html`<label><input type="radio" name="icon" value="${k}">${icon(k)}<span>${L(...t)}</span></label>`)}</div></fieldset>
+    <label for="reason">${L('أو اكتب السبب', 'Or write the reason')}</label><input id="reason" name="reason" maxlength="60">
+    <fieldset><legend>${L('من دفعها في البداية؟', 'Who paid first?')}</legend><div class="chips">${ms.map((m) => memberChip('radio', 'payer', m, isMe(m.user)))}</div></fieldset>
+    <fieldset><legend>${L('على من تُحسب؟', 'Who is it for?')}</legend><div class="chips">${ms.map((m) => memberChip('checkbox', 'split', m, true))}</div><button type="button" class="btn text" data-act="split-all">${L('تحديد الكل أو إلغاؤه', 'Select or clear all')}</button><p class="note" id="per" aria-live="polite"></p></fieldset>
+    ${err}<button class="btn">${L('تسجيل', 'Record')}</button>${closeBtn()}</form>`; },
+  'entry-info': () => { const e = S.q.entries.find((x) => x.id === S.arg); return html`${title(reasonText(e))}<p class="sumline ${e.voided ? 'struck' : ''}">${money(e.amount)}</p>${line(L('دفعها', 'Paid by'), who(e.payer, e.payer_name))}${line(L('سجّلها', 'Recorded by'), who(e.recorder, e.recorder_name))}${line(L('الوقت', 'Time'), dateTime(e.at))}
+    <h3>${L('محسوبة على', 'Split between')}</h3>${e.shares.map((s) => line(who(s.user, s.name), money(s.amount)))}${e.voided ? html`<p class="note">${L('ألغاها', 'Voided by')} ${who(e.voided_by, e.voided_name)}</p>` : ''}
+    <div class="stack">${!e.voided && (isMe(e.recorder) || isMe(S.q.owner)) ? html`<button class="btn bad" data-act="sheet" data-s="void" data-id="${e.id}">${L('إلغاء التسجيلة', 'Void entry')}</button>` : ''}${closeBtn(L('إغلاق', 'Close'))}</div>`; },
+  void: () => html`${title(L('إلغاء التسجيلة؟', 'Void this entry?'), L('تخرج من الحساب وتبقى ظاهرة كملغاة، ولا يمكن إرجاعها.', 'It stops counting but stays visible as voided. This cannot be undone.'))}<form data-form="void" novalidate>${pin()}${err}<button class="btn bad">${L('إلغاء التسجيلة', 'Void entry')}</button>${closeBtn(L('رجوع', 'Back'))}</form>`,
+  settle: () => { const mine = transfers(S.q.members).filter((t) => isMe(t.from.user)); return html`${title(L('تسديد قَطّتي', 'Settle my share'), L('حوّل المبلغ ثم سجّله هنا. يُحسب بعد أن يؤكد المستلم.', 'Transfer the money, then record it. It counts once the receiver confirms.'))}<form data-form="settle" novalidate>
+    <fieldset><legend>${L('إلى من؟', 'To whom?')}</legend><div class="chips">${mine.map((t, i) => html`<label class="chip"><input type="radio" name="to" value="${t.to.user}" data-amount="${t.amount}" ${i === 0 ? html`checked` : ''}><span>${t.to.name} · ${num(t.amount)}</span></label>`)}</div></fieldset><div id="settle-bank">${bankBox(mine[0]?.to)}</div>
+    ${amountField(mine[0]?.amount)}${pin()}${err}<button class="btn">${L('تسجيل التحويل', 'Record transfer')}</button>${closeBtn()}</form>`; },
+};

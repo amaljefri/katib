@@ -1,0 +1,79 @@
+// رحلة كاملة في متصفح حقيقي بمقاس جوال: npm run e2e (يحتاج Playwright)
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import { serve } from './dev-server.mjs';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const OUT = process.env.SHOTS, URL_ = 'http://localhost:5199/';
+const { server } = await serve(5199);
+const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
+const errors = [];
+async function user(phone, first, last, bank) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-SA', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+  const p = await ctx.newPage(); p.setDefaultTimeout(5000);
+  p.on('pageerror', (e) => errors.push(first + ': ' + e.message));
+  p.on('console', (m) => m.type() === 'error' && !/40[03]/.test(m.text()) && errors.push(first + ': ' + m.text()));
+  await p.goto(URL_);
+  await p.click('.land'); if (first === 'أحمد') { await p.waitForTimeout(700); await shot(p, '01-verse'); assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.w')).opacity), '1'); }
+  await p.click('text=ابدأ'); await p.fill('#phone', phone); if (first === 'أحمد') await shot(p, '02-login');
+  await p.click('text=إرسال الرمز'); await p.fill('#code', '123456');
+  await p.fill('#first', first); await p.fill('#last', last);
+  if (bank) { await p.fill('#bank_account', bank); await p.selectOption('#bank_name', 'مصرف الراجحي'); }
+  if (first === 'أحمد') await shot(p, '03-register');
+  await p.click('.btn:text-is("متابعة")'); await p.fill('#pin', '2580'); await p.fill('#pin2', '2580'); await p.click('.btn:text-is("متابعة")');
+  await p.waitForSelector('.nav');
+  return p;
+}
+const shot = async (p, n) => { if (OUT) { await p.waitForTimeout(500); await p.screenshot({ path: `${OUT}/${n}.png` }); } };
+const reload = async (p) => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(400); };
+const pinOk = async (p, btn) => { await p.fill('dialog #pin', '2580'); await p.click(`dialog button:text-is("${btn}")`); await p.waitForSelector('dialog', { state: 'hidden' }); };
+
+const a = await user('0500000001', 'أحمد', 'العتيبي', 'SA0380000000608010167519');
+assert.match(await a.textContent('.hi'), /أهلاً أحمد/); await shot(a, '04-home-empty');
+const s = await user('٠٥٠٠٠٠٠٠٠٢', 'سارة', 'الحربي', 'SA4420000001234567891234');
+const k = await user('0500000003', 'خالد', 'القحطاني');
+
+// إضافة شخص وموافقته
+await a.click('text=المزيد'); await a.click('text=الأشخاص المضافون'); await a.click('.btn:has-text("إضافة شخص")'); await a.fill('dialog #phone', '0500000002'); await a.click('text=إرسال الدعوة'); await a.click('dialog >> text=تم'); await shot(a, '05-people');
+await reload(s); await shot(s, '06-inbox'); await s.click('.wait .btn:text-is("قبول")'); await s.waitForSelector('.wait', { state: 'detached' });
+await reload(a);
+// طلب دين وقبوله وسداده
+await a.click('.nav .mid'); await shot(a, '07-add'); await a.click('dialog >> text=طلب دين'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '٣٠٠٫٥'); await a.fill('#note', 'غداء'); await shot(a, '08-debt');
+await a.click('text=إرسال الطلب'); await a.waitForSelector('dialog', { state: 'hidden' });
+await reload(s); await s.click('.wait >> text=الرد'); await s.fill('dialog #pin', '1111'); await s.click('text=قبول وتسجيل الدين'); await s.waitForSelector('dialog .err:has-text("غير صحيح")'); await shot(s, '09-wrong-pin'); await pinOk(s, 'قبول وتسجيل الدين');
+assert.match(await s.textContent('.sums'), /300\.50/);
+await a.click('.nav >> text=السداد'); await reload(a); await a.click('.list >> text=سداد'); await a.fill('#amount', '100'); await shot(a, '10-repay'); await a.click('dialog .bank'); await pinOk(a, 'تسجيل السداد');
+assert.equal(await a.evaluate(() => navigator.clipboard.readText()), 'SA4420000001234567891234');
+await reload(s); await s.click('.wait >> text=تأكيد'); await pinOk(s, 'نعم، استلمته'); assert.match(await s.textContent('.sums'), /200\.50/);
+// قطة
+await a.click('.nav >> text=القَطة'); await a.click('text=قَطة جديدة'); await a.fill('#name', 'رحلة أبها'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#others', '0500000003\n0500000044'); await a.click('dialog .chip:has-text("أشخاص أحددهم")'); await shot(a, '11-new-qatta'); await a.click('text=إنشاء القَطة');
+await a.waitForSelector('.hero'); assert.match(a.url(), /#\/qatta\//);
+for (const p of [s, k]) { await reload(p); await p.click('.wait .btn:text-is("قبول")'); await p.waitForSelector('.hero'); assert.equal(await p.locator('.btn:has-text("تسجيلة")').count(), 0); }
+await reload(a);
+const entry = async (p, amt, pick, payer, only) => { await p.click('.acts .btn:has-text("تسجيلة")'); await p.fill('#amount', amt); if (pick[0] === '#') await p.fill('#reason', pick.slice(1)); else await p.click(`.reasons label:has-text("${pick}")`); if (payer) await p.click(`fieldset:has-text("من دفعها") .chip:has-text("${payer}")`); if (only) { await p.click('text=تحديد الكل أو إلغاؤه'); await p.click(`fieldset:has-text("على من") .chip:has-text("${only}")`); } if (amt === '450') await shot(p, '12-entry'); await p.click('dialog .btn:text-is("تسجيل")'); await p.waitForSelector('dialog', { state: 'hidden' }); };
+await entry(a, '450', 'سكن'); await entry(a, '100', 'بنزين', 'سارة'); await entry(a, '75.25', '#تذكرة التلفريك', null, 'خالد');
+await a.click('[aria-label="إعدادات القَطة"]'); await a.click('dialog .chip:has-text("سارة")'); await shot(a, '13-settings'); await a.click('dialog .btn:text-is("حفظ")'); await a.waitForSelector('dialog', { state: 'hidden' });
+await reload(s); await entry(s, '60', 'قهوة');
+await reload(a); await shot(a, '14-qatta'); if (OUT) await a.screenshot({ path: `${OUT}/14-qatta-full.png`, fullPage: true });
+// تسوية
+await reload(k); await shot(k, '15-qatta-owe'); await k.click('.btn:has-text("تسديد")'); await shot(k, '16-settle'); await pinOk(k, 'تسجيل التحويل');
+await reload(a); await a.click('.wait .btn'); await pinOk(a, 'نعم، استلمته');
+// التنزيل
+const [dl] = await Promise.all([a.waitForEvent('download'), a.click('text=تنزيل السجل')]); assert.match(dl.suggestedFilename(), /رحلة أبها\.pdf$/); if (OUT) await dl.saveAs(`${OUT}/receipt.pdf`);
+// الرئيسية والسجل والرجوع
+await a.click('.nav >> text=حسابي'); await a.waitForTimeout(400); await shot(a, '17-home'); if (OUT) await a.screenshot({ path: `${OUT}/17-home-full.png`, fullPage: true });
+await a.click('.top .round'); await a.waitForTimeout(400); await shot(a, '18-log'); await a.goBack(); await a.waitForSelector('.sums');
+await a.click('.nav .mid'); await a.waitForSelector('dialog[open]'); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' }); await a.waitForSelector('.sums');
+// إعادة فتح الموقع: الآية ثم الرقم السري
+await a.reload(); await a.click('.land'); await a.click('text=ابدأ'); await a.fill('#pin', '2580'); await a.waitForSelector('.nav');
+// نسيان الرقم السري: رمز جديد ثم رقم جديد
+await k.click('.nav >> text=المزيد'); await k.click('text=تغيير الرقم السري'); await k.click('text=إرسال الرمز'); await k.fill('#code', '123456'); await k.fill('#pin', '7391'); await k.fill('#pin2', '7391'); await k.click('.btn:text-is("متابعة")'); await k.waitForSelector('.nav');
+// لا تمرير أفقي في أي صفحة وبأصغر مقاس
+await a.setViewportSize({ width: 320, height: 640 });
+for (const lang of ['ar', 'en']) {
+  await a.goto(URL_ + '#/more'); await a.click(`.chip-btn[data-v=${lang}]`);
+  for (const h of ['home', 'pay', 'qattas', 'log', 'more', 'people', 'statement', 'account']) { await a.goto(URL_ + '#/' + h); await a.waitForTimeout(350); const w = await a.evaluate(() => document.documentElement.scrollWidth); assert.ok(w <= 320, `${h} ${lang}: ${w}`); if (lang === 'en' && h === 'home') await shot(a, '19-en-small'); }
+  await a.goto(URL_ + '#/qattas'); await a.click('.list a.row'); await a.waitForSelector('.hero'); assert.ok(await a.evaluate(() => document.documentElement.scrollWidth) <= 320); await shot(a, '20-small-' + lang);
+}
+assert.deepEqual(errors, []);
+console.log('e2e: ok'); await browser.close(); server.close(); process.exit(0);
