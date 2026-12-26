@@ -43,6 +43,7 @@ function readRoute() {
 }
 async function route() {
   if (S.stage !== 'in') return;
+  if (location.hash === '#/new') return openNew();
   endTour();
   const from = S.route;
   S.route = readRoute();
@@ -113,9 +114,15 @@ function problem(e, root) {
 }
 const need = (ok, ar, en) => { if (!ok) throw new Error(L(ar, en)); };
 
+// اختصار الهاتف #/new: الرئيسية ثم نافذة التسجيل مباشرة.
+function openNew() {
+  history.replaceState(null, '', '#/home');
+  S.route = readRoute(); shown = ''; endTour(); paint(); openSheet('add');
+}
 // ───────────── الدخول ─────────────
 async function enter() {
   S.stage = 'in';
+  if (location.hash === '#/new') return openNew();
   S.route = readRoute();
   shown = '';
   show('fwd');

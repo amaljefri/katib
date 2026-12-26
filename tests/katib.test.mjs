@@ -30,7 +30,7 @@ test('المتصفح لا يصل إلى الجداول ولا إلى الدوا�
 
 test('لا تبقى دالة kt_ متاحة للزائر', async () => {
   const { rows } = await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where p.proname like 'kt\\_%' and p.proname <> 'kt_password_login' and has_function_privilege('anon', p.oid, 'execute')`);
+    where p.proname like 'kt\\_%' and p.proname not in ('kt_password_login', 'kt_widget') and has_function_privilege('anon', p.oid, 'execute')`);
   assert.deepEqual(rows, []);
 });
 
@@ -275,4 +275,23 @@ test('إيقاف طلبات الإضافة: يمنع الغرباء، ولا ي�
   await call(m, 'kt_create_qatta', { ...q, p_id: uuid() });
   await call(n, 'kt_set_adds', { p_on: true });
   assert.equal((await call(x, 'kt_find_user', { p_username: 'noura' })).username, 'noura');
+});
+
+test('نافذة الهاتف: رابط للقراءة فقط يعرض ما اختاره صاحبه، ويتوقف فوراً', async () => {
+  const anon = (t) => rpc(db, null, 'kt_widget', { p_token: t }, { role: 'anon' });
+  const m = await newUser(db, 'widg1', 'منى', 'العلي'), n = await newUser(db, 'widg2', 'بدر', 'الزهراني');
+  await call(m, 'kt_invite_person', { p_username: 'widg2' }); await call(n, 'kt_invite_person', { p_username: 'widg1' });
+  const d = uuid(); await call(m, 'kt_claim_debt', { p_id: d, p_debtor: n, p_amount: 4000, p_days: 7 });
+  const t = await call(m, 'kt_widget_link'); assert.match(t, /^[0-9a-f]{64}$/);
+  assert.equal((await anon(t)).owed, 0); // غير الموافق عليه لا يُحسب
+  await call(n, 'kt_respond_debt', { p_debt: d, p_accept: true, p_pin: PIN });
+  const w = await anon(t); assert.deepEqual([w.ok, w.owe, w.owed, w.qatta, w.debts.length, w.debts[0].name, w.debts[0].mine], [true, 0, 4000, 0, 1, 'بدر الزهراني', false]);
+  await call(m, 'kt_widget_show', { p_show: ['add', 'qatta', 'x'] });
+  assert.deepEqual(await anon(t), { ok: true, show: ['qatta', 'add'], qatta: 0 });
+  await fails(call(m, 'kt_widget_show', { p_show: [] }), 'widget_empty');
+  for (const bad of [null, '', 'x', t.slice(1)]) assert.equal((await anon(bad)).error, 'unlinked');
+  await assert.rejects(rpc(db, null, 'kt_widget_link', {}, { role: 'anon' }), /permission denied/);
+  for (let i = 0; i < 6; i++) await call(m, 'kt_widget_link');
+  assert.equal((await call(m, 'kt_widget_state')).links, 5); assert.equal((await anon(t)).ok, false);
+  const t2 = await call(m, 'kt_widget_link'); assert.equal((await call(m, 'kt_widget_off')).links, 0); assert.equal((await anon(t2)).ok, false);
 });

@@ -91,6 +91,8 @@ await a.reload(); await a.click('.land'); await a.click('text=ابدأ'); await 
 await k.click('.nav >> text=المزيد'); assert.equal(await k.getAttribute('[role=switch]', 'aria-checked'), 'true'); await k.click('[role=switch]'); await k.waitForSelector('[role=switch][aria-checked=false]'); await shot(k, '23-more');
 await a.click('.top [aria-label="إضافة شخص"]'); await a.fill('dialog #find', 'khalid'); await a.click('dialog button:text-is("بحث")'); await a.waitForSelector('dialog .err:has-text("أوقف")'); await a.click('dialog >> text=إلغاء'); await a.waitForSelector('dialog', { state: 'hidden' });
 await k.click('[role=switch]'); await k.waitForSelector('[role=switch][aria-checked=true]');
+// اختصار الهاتف يفتح التسجيل بعد الرقم السري، والرجوع يعيد إلى الرئيسية
+await a.goto('about:blank'); await a.goto(URL_ + '#/new'); await a.click('.land'); await a.click('text=ابدأ'); await a.fill('#pin', '2580'); await a.waitForSelector('dialog [value=claim]', { state: 'attached' }); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' }); await a.waitForSelector('.sums');
 // نسيان الرقم السري: رمز جديد ثم رقم جديد
 await k.click('.nav >> text=المزيد'); await k.click('text=تغيير الرقم السري'); await k.click('text=الدخول بحساب Google'); await k.fill('#pin', '7391'); await k.fill('#pin2', '7391'); await k.click('.btn:text-is("متابعة")'); await k.waitForSelector('.nav');
 // الدخول بكلمة المرور: بالمعرّف ثم بالبريد، دون طلب الرقم السري
