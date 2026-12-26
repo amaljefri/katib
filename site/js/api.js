@@ -94,6 +94,9 @@ async function passkey(action) {
   throw new AppError('passkey', /credential_exists|already/i.test(error.code || error.message) ? L('البصمة مفعّلة على هذا الجهاز من قبل.', 'This device is already set up.')
     : L('لم يكتمل التحقق بالبصمة أو الوجه.', 'The biometric check did not finish.'));
 }
-export const signInPasskey = () => passkey(() => db.auth.signInWithPasskey());
+export const signInPasskey = () => passkey(() => db.auth.signInWithPasskey()).catch((e) => {
+  if (e.code !== 'passkey') throw e;
+  throw new AppError('passkey', L('لم يكتمل الدخول بالبصمة. فعّلها أولاً: ادخل بـ Google، ثم المزيد، ثم معلوماتي، ثم "تفعيل على هذا الجهاز".', 'Biometric sign-in did not finish. Turn it on first: sign in with Google, then More, My account, "Turn on for this device".'));
+});
 export const addPasskey = () => passkey(() => db.auth.registerPasskey());
 export const signOut = () => db.auth.signOut({ scope: 'local' });
