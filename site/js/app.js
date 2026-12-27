@@ -192,16 +192,19 @@ async function enter() {
   S.route = readRoute();
   shown = '';
   show('fwd');
-  pushSync().catch(() => {}); pushState().then((x) => { S.push = x; });
-  await loadPage();
-  if (S.route.name === 'home') setTimeout(() => tour(), 500);
+  pushSync().catch(() => {});
+  const push = pushState().then((x) => { S.push = x; }, () => {});
+  await loadPage(); await push;
+  setTimeout(() => { if (S.route.name === 'home') tour(); if (!tourOn()) askPush(); }, 500);
 }
+// عند كل دخول يُطلب تفعيل الإشعارات ما دامت غير مفعّلة على هذا الجهاز. المحظورة لا يستطيع الموقع طلبها.
+function askPush() { if (S.stage === 'in' && !dlg.open && ['off', 'ios'].includes(S.push)) openSheet('push-ask'); }
 // الجولة تظهر مرة واحدة لكل حساب على الجهاز، وتُعاد من «المزيد».
 function tour(again) {
   const key = 'katib-tour-' + S.st?.me?.id;
   let seen; try { seen = localStorage.getItem(key); } catch { seen = S.toured; }
   if (S.stage !== 'in' || S.route.name !== 'home' || dlg.open || (seen && !again)) return;
-  startTour(app, () => { S.toured = 1; try { localStorage.setItem(key, '1'); } catch { /* التخزين محجوب */ } });
+  startTour(app, () => { S.toured = 1; try { localStorage.setItem(key, '1'); } catch { /* التخزين محجوب */ } if (!again) askPush(); });
 }
 const store = {
   get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
@@ -400,6 +403,7 @@ const ACTS = {
     S.push = await pushState(); paint(true);
     if (S.push === 'denied') openSheet('push-help');
   },
+  async 'push-yes'() { await ACTS.push(); if (S.push === 'on') { closeSheet(); toast(L('فُعّلت الإشعارات على هذا الجهاز', 'Notifications are on for this device')); } else if (S.push === 'off') closeSheet(); },
   phone: (d) => { S.phone = d.v; paint(true); },
   async 'widget-show'(d) { const s = S.widget.show; S.widget = await rpc('widget_show', { p_show: s.includes(d.v) ? s.filter((x) => x !== d.v) : [...s, d.v] }); paint(true); },
   async 'widget-link'() { S.link = await rpc('widget_link'); S.widget.links = Math.min(5, S.widget.links + 1); paint(true); },

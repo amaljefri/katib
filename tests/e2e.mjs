@@ -163,19 +163,21 @@ await cdp.send('ServiceWorker.deliverPushMessage', { origin: URL_, registrationI
 assert.deepEqual(await s.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.body, n.data])), [['كاتب', 'أحمد يطالبك بمبلغ 12 ر.س', '#/log']]);
 await s.click('[data-act=push]'); await s.waitForSelector('[data-act=push][aria-checked=false]'); assert.equal(await subs(), 0);
 await s.click('[data-act=push]'); await s.waitForSelector('[data-act=push][aria-checked=true]'); // يبقى مفعّلاً حتى تسجيل الخروج أدناه
+// عند كل دخول تُطلب الإشعارات ما دامت متوقفة، ولا تُطلب وهي مفعّلة
+const later = async (p) => { await p.waitForSelector('dialog >> text=فعّل الإشعارات'); await p.click('dialog >> text=ليس الآن'); await p.waitForSelector('dialog', { state: 'hidden' }); };
 // نسيان الرقم السري: رمز جديد ثم رقم جديد
 await k.click('.nav >> text=المزيد'); await k.click('text=تغيير الرقم السري'); await k.click('text=الدخول بحساب Google'); await k.fill('#pin', '7391'); await k.fill('#pin2', '7391'); await k.click('.btn:text-is("متابعة")'); await k.waitForSelector('.nav');
 // الدخول بكلمة المرور: بالمعرّف ثم بالبريد، دون طلب الرقم السري
 const signOut = async (p) => { await p.click('.nav >> text=المزيد'); await p.click('text=تسجيل الخروج'); await p.waitForSelector('#who'); };
 const login = async (p, who, pw) => { await p.fill('#who', who); await p.fill('#password', pw); await p.click('.btn:text-is("دخول")'); };
 await signOut(s); assert.equal(await subs(), 0); await login(s, 'Sara', 'wrong-pass'); await s.waitForSelector('text=غير صحيحة'); await shot(s, '21-bad-login');
-await login(s, 'Sara', 'Secret-sara'); await s.waitForSelector('.nav');
-await signOut(s); await login(s, 'sara@example.com', 'Secret-sara'); await s.waitForSelector('.nav');
+await login(s, 'Sara', 'Secret-sara'); await s.waitForSelector('dialog >> text=فعّل الإشعارات'); await shot(s, '35-ask'); await later(s);
+await signOut(s); await login(s, 'sara@example.com', 'Secret-sara'); await s.click('dialog [data-act=push-yes]'); await s.waitForSelector('dialog', { state: 'hidden' }); assert.equal(await subs(), 1);
 // تغيير كلمة المرور من معلوماتي
 await s.click('.nav >> text=المزيد'); await s.click('text=معلوماتي'); await s.fill('#password', 'Newpass-123'); await s.fill('#password2', 'Newpass-124'); await s.click('text=حفظ كلمة المرور'); await s.waitForSelector('text=غير متطابقتين');
 await s.fill('#password2', 'Newpass-123'); await s.click('text=حفظ كلمة المرور'); await s.waitForSelector('text=حُفظت كلمة المرور'); await shot(s, '22-account');
 await s.click('text=تفعيل على هذا الجهاز'); await s.waitForSelector('text=لم يُفعَّل بعد');
-await signOut(s); await login(s, 'sara', 'Newpass-123'); await s.waitForSelector('.nav');
+await signOut(s); await login(s, 'sara', 'Newpass-123'); await later(s);
 // لا تمرير أفقي في أي صفحة وبأصغر مقاس
 await a.setViewportSize({ width: 320, height: 640 });
 for (const lang of ['ar', 'en']) {
