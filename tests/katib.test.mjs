@@ -308,6 +308,26 @@ test('دين بلا مهلة: يُقبل بلا تاريخ استحقاق، ول
   await fails(call(s, 'kt_request_debt', { p_id: uuid(), p_creditor: a, p_amount: 100, p_days: 0 }), 'invalid_days');
 });
 
+test('الثقة: تُسقط موافقة من منحها فقط، وللمضافين فقط، وتتوقف فوراً', async () => {
+  const m = await newUser(db, 'trust1', 'علي', 'السالم'), n = await newUser(db, 'trust2', 'هند', 'الفهد');
+  await fails(call(m, 'kt_set_trust', { p_person: n, p_on: true }), 'not_friends');
+  await call(m, 'kt_invite_person', { p_username: 'trust2' }); await fails(call(n, 'kt_set_trust', { p_person: m, p_on: true }), 'not_friends');
+  await call(n, 'kt_invite_person', { p_username: 'trust1' });
+  const claim = (u, o, days = 7) => { const id = uuid(); return call(u, 'kt_claim_debt', { p_id: id, p_debtor: o, p_amount: 5000, p_days: days }).then(() => id); };
+  const get = async (u, id) => (await call(u, 'kt_state')).debts.find((y) => y.id === id);
+  const before = await claim(m, n);
+  await call(n, 'kt_set_trust', { p_person: m, p_on: true });
+  assert.equal((await get(n, before)).status, 'pending'); // القديم ينتظر الرد
+  assert.equal((await call(n, 'kt_state')).people[0].trust, true); assert.equal((await call(m, 'kt_state')).people[0].trust, false);
+  let d = await get(n, await claim(m, n)); assert.equal(d.status, 'active'); assert.ok(d.due); assert.equal(d.mine, true);
+  d = await get(n, await claim(m, n, null)); assert.deepEqual([d.status, d.due], ['active', null]);
+  const r = uuid(); await call(m, 'kt_request_debt', { p_id: r, p_creditor: n, p_amount: 700, p_days: 3 }); assert.equal((await get(n, r)).status, 'active');
+  assert.equal((await get(m, await claim(n, m))).status, 'pending'); // الاتجاه الآخر يحتاج موافقة
+  const pay = uuid(); await call(m, 'kt_pay_debt', { p_id: pay, p_debt: r, p_amount: 700, p_pin: PIN }); assert.equal((await get(m, r)).paid, 0); // السداد يبقى بتأكيد
+  await call(n, 'kt_set_trust', { p_person: m, p_on: false }); assert.equal((await get(n, await claim(m, n))).status, 'pending');
+  await fails(as(db, m, 'select * from katib.trust'), 'permission denied');
+});
+
 test('الإشعارات: للطرف الآخر فقط، ولأجهزة خدمات معروفة، ولا يقرأ المفتاح أحد', async () => {
   const d = await makeDb(), m = await newUser(d, 'push1', 'علي', 'السالم'), n = await newUser(d, 'push2', 'هند', 'الفهد');
   await d.exec(`create schema net; create table net.sent (url text, headers jsonb, body jsonb);

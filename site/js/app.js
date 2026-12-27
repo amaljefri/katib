@@ -186,7 +186,8 @@ async function commit(fn, args, msg, then) {
   await refresh().catch(() => {});
   if (then) then(); else closeSheet();
   paint(true);
-  if (msg) toast(msg);
+  const text = typeof msg === 'function' ? msg() : msg;
+  if (text) toast(text);
 }
 const FORMS = {
   async login(f) {
@@ -211,7 +212,7 @@ const FORMS = {
     need(to, 'اختر الشخص.', 'Choose the person.');
     const args = { p_id: S.reqId, [claim ? 'p_debtor' : 'p_creditor']: to, p_amount: amountOf(f), p_days: daysOf(f), p_note: f.get('note') };
     S.tab = claim ? 'owed' : 'owe';
-    await commit(claim ? 'claim_debt' : 'request_debt', args, claim ? L('أُرسلت المطالبة بانتظار موافقته', 'Claim sent') : L('أُرسل الطلب بانتظار الرد', 'Request sent'));
+    await commit(claim ? 'claim_debt' : 'request_debt', args, () => (S.st.debts.find((d) => d.id === args.p_id)?.status === 'active' ? L('سُجّل الدين مباشرة', 'Debt recorded') : claim ? L('أُرسلت المطالبة بانتظار موافقته', 'Claim sent') : L('أُرسل الطلب بانتظار الرد', 'Request sent')));
   },
   async respond(f, v) { await commit('respond_debt', { p_debt: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('سُجّل الدين', 'Debt recorded') : L('رفضت الطلب', 'Request rejected')); },
   async repay(f) { await commit('pay_debt', { p_id: S.reqId, p_debt: S.arg, p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل السداد بانتظار التأكيد', 'Recorded, awaiting confirmation')); },
@@ -321,6 +322,8 @@ const ACTS = {
   async 'widget-link'() { S.link = await rpc('widget_link'); S.widget.links = Math.min(5, S.widget.links + 1); paint(true); },
   'widget-copy': () => copy(iosWidget(S.link, location.origin + location.pathname), L('نُسخ النص', 'Copied')),
   async 'widget-off'() { S.widget = await rpc('widget_off'); S.link = null; paint(true); toast(L('توقفت كل النوافذ', 'All widgets disconnected')); },
+  trust: (d) => (S.st.people.find((p) => p.user === d.id)?.trust ? commit('set_trust', { p_person: d.id, p_on: false }, L('أوقفت الثقة', 'Trust is off'), () => openSheet('person', d.id)) : openSheet('trust', d.id)),
+  'trust-on': (d) => commit('set_trust', { p_person: d.id, p_on: true }, L('مُنحت الثقة', 'Trust is on'), () => openSheet('person', d.id)),
   tour: () => { go('home'); setTimeout(() => tour(true), 500); },
   tab: (d) => { S.tab = d.v; paint(true); },
   lang: (d) => { setLang(d.v); show(); },
