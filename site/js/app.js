@@ -13,7 +13,7 @@ V.bind(S);
 setLang(getLang());
 
 // ───────────── العرض والانتقال ─────────────
-const DEPTH = { home: 0, pay: 1, qattas: 2, store: 2.3, bills: 2.6, more: 3, log: 5, qatta: 6, people: 6, statement: 6, account: 6, widgets: 6 };
+const DEPTH = { home: 0, bills: 1, store: 2, more: 3, pay: 5, qattas: 5, log: 5, qatta: 6, people: 6, statement: 6, account: 6, widgets: 6, layout: 6 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let shown = '';
 const markup = () => String(S.stage === 'in' ? V.page() : V[S.stage]());
@@ -57,6 +57,7 @@ async function route() {
 }
 async function loadPage() {
   if (S.route.name === 'qatta') return loadQatta();
+  if (S.route.name === 'home') { const h = V.layout().home; return void await Promise.all([h.includes('bills') && loadBills(), h.includes('store') && loadStore()]); }
   if (S.route.name === 'bills') return loadBills();
   if (S.route.name === 'store') return loadStore();
   if (S.route.name === 'more') { S.push = await pushState(); return paint(true); }
@@ -68,6 +69,12 @@ async function loadPage() {
 async function loadBills() {
   try { S.bills = await rpc('bills'); } catch (e) { if (!S.bills) S.fail = e.message; else toast(e.message); }
   paint(true);
+}
+// التخصيص يظهر فوراً، ويُحفظ آخر ترتيب بعد توقف الضغط.
+let layoutTimer;
+function setLayout(l) {
+  S.st.me.layout = l; paint(true); clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(() => { layoutTimer = 0; rpc('set_layout', { p_nav: l?.nav ?? null, p_home: l?.home ?? null }).catch((e) => problem(e)); }, 400);
 }
 const stocked = (r) => { S.store = r.items; S.past = r.past; };
 async function loadStore() {
@@ -120,7 +127,9 @@ async function loadQatta() {
   catch (e) { if (S.route.id === id) { S.q = null; S.fail = e.message; paint(true); } }
 }
 async function refresh() {
+  const mine = layoutTimer && S.st?.me.layout;
   S.st = await rpc('state');
+  if (layoutTimer) S.st.me.layout = mine;
   if (S.route.name === 'qatta' && S.stage === 'in') await loadQatta();
 }
 
@@ -407,6 +416,16 @@ const ACTS = {
     if (d.reset) S.bills = await rpc('reset_bills', { p_spends: list.flatMap((b) => b.spends.map((s) => s.id)) });
     closeSheet(); paint(true); toast(d.reset ? L('نُزّل السجل وصُفّر العداد', 'Downloaded and reset') : L('نُزّل السجل', 'Record downloaded'));
   },
+  arrange(d) {
+    const l = structuredClone(V.layout()), a = l[d.k], i = a.indexOf(d.v), to = d.do === 'up' ? i - 1 : i + 1;
+    if (d.do === 'on') a.push(d.v); else if (d.do === 'off') a.splice(i, 1); else if (a[to]) [a[i], a[to]] = [a[to], a[i]];
+    const top = app.querySelector(`.arrange [data-k="${d.k}"][data-v="${d.v}"]`)?.getBoundingClientRect().top;
+    setLayout(l);
+    const li = [...app.querySelectorAll('.arrange')][d.k === 'nav' ? 0 : 1].querySelector(`li[data-x="${d.v}"]`);
+    if (li && top != null && !calm.matches) { const r = li.getBoundingClientRect(); li.animate([{ transform: `translateY(${top - r.top - 8}px)`, opacity: d.do === 'on' ? 0 : 1 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.3,.7,.2,1)' }); }
+    if (li) ($(`[data-do=${d.do}]:not(:disabled)`, li) || $('button:not(:disabled)', li))?.focus({ preventScroll: true });
+  },
+  'arrange-reset': () => { setLayout(null); toast(L('عاد الترتيب الأصلي', 'Original layout restored')); },
   // اختيار منتج سابق: يعبّئ النموذج كله ما عدا العدد.
   known(d) {
     const p = V.knownProducts()[+d.i], f = $('form', dlg), std = ['g', 'kg', 'ml', 'm'].includes(p.unit);

@@ -24,11 +24,11 @@ async function user(username, first, last, bank) {
   if (first !== 'خالد') { await p.fill('#password', 'Secret-' + username); await p.fill('#password2', 'Secret-' + username); }
   await p.click('.btn:text-is("متابعة")'); await p.fill('#pin', '2580'); await p.fill('#pin2', '2580'); await p.click('.btn:text-is("متابعة")');
   await p.waitForSelector('.nav');
-  // جولة أول دخول: تسع خطوات، ثم لا تعود
+  // جولة أول دخول: ثماني خطوات، ثم لا تعود
   await p.waitForSelector('#tour .tip');
   if (first === 'خالد') await p.click('#tour >> text=تخطي');
-  else for (let n = 1; n <= 9; n++) { await p.waitForSelector(`#tour >> text="${n} من 9"`); if (first === 'أحمد' && [1, 4, 7, 9].includes(n)) await shot(p, '03-tour-' + n);
-    const box = await p.locator('.tip').boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= 390); await p.click('#tour >> text="حسناً"'); }
+  else for (let n = 1; n <= 8; n++) { await p.waitForSelector(`#tour >> text="${n} من 8"`); if (first === 'أحمد' && [1, 4, 6, 8].includes(n)) await shot(p, '03-tour-' + n);
+    const box = await p.locator('.tip').boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 844); await p.click('#tour >> text="حسناً"'); }
   await p.waitForSelector('#tour', { state: 'detached' });
   assert.ok(!p.url().includes('code='), p.url());
   return p;
@@ -47,19 +47,19 @@ await a.click('.top [aria-label="إضافة شخص"]'); await a.fill('dialog #fi
 await reload(s); await shot(s, '06-inbox'); await s.click('.wait .btn:text-is("قبول")'); await s.waitForSelector('.wait', { state: 'detached' });
 await reload(a);
 // طلب دين وقبوله وسداده
-await a.click('.nav .mid'); await shot(a, '07-add'); assert.ok(await a.isChecked('dialog [value=claim]')); await a.click('dialog .seg label:has-text("تسجيل دين")'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '٣٠٠٫٥'); await a.fill('#note', 'غداء'); await shot(a, '08-debt');
+await a.click('.nav .mid'); assert.equal(await a.locator('dialog .row').count(), 2); await shot(a, '07-add'); await a.click('dialog >> text=تسجيل دين'); assert.ok(await a.isChecked('dialog [value=claim]')); await a.click('dialog .seg label:has-text("تسجيل دين")'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '٣٠٠٫٥'); await a.fill('#note', 'غداء'); await shot(a, '08-debt');
 await a.click('text=إرسال الطلب'); await a.waitForSelector('dialog', { state: 'hidden' });
 await reload(s); await s.click('.wait >> text=الرد'); await s.fill('dialog #pin', '1111'); await s.click('text=قبول وتسجيل الدين'); await s.waitForSelector('dialog .err:has-text("غير صحيح")'); await shot(s, '09-wrong-pin'); await pinOk(s, 'قبول وتسجيل الدين');
 assert.match(await s.textContent('.sums'), /300\.50/);
-await a.click('.nav >> text=السداد'); await reload(a); await a.click('.list >> text=سداد'); await a.fill('#amount', '100'); await shot(a, '10-repay'); await a.click('dialog .bank'); await pinOk(a, 'إرسال طلب السداد');
+await reload(a); await a.click('.nav .mid'); await a.click('dialog >> text=تسجيل سداد'); await shot(a, '10-pick'); await a.click('dialog .row:has-text("سارة")'); await a.fill('#amount', '100'); await shot(a, '10-repay'); await a.click('dialog .bank'); await pinOk(a, 'إرسال طلب السداد');
 assert.equal(await a.evaluate(() => navigator.clipboard.readText()), 'SA4420000001234567891234');
 await reload(s); await s.click('.wait >> text=تأكيد'); await pinOk(s, 'نعم، استلمته'); assert.match(await s.textContent('.sums'), /200\.50/);
 // مطالبة مبلغ: تُسجَّل على سارة بعد موافقتها
-await a.click('.nav .mid'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '80'); await shot(a, '08-claim'); await a.click('text=إرسال المطالبة'); await a.waitForSelector('dialog', { state: 'hidden' });
+await a.click('.nav .mid'); await a.click('dialog >> text=تسجيل دين'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '80'); await shot(a, '08-claim'); await a.click('text=إرسال المطالبة'); await a.waitForSelector('dialog', { state: 'hidden' });
 await reload(s); await s.waitForSelector('.wait >> text=يطالبك بمبلغ'); await s.click('.wait >> text=الرد'); await shot(s, '09-claim-reply'); await pinOk(s, 'قبول وتسجيل الدين'); assert.equal(await s.textContent('.sums .neg'), '80');
 await a.click('.nav >> text=حسابي'); await reload(a); assert.equal(await a.textContent('.sums .pos'), '80');
 // قطة
-await a.click('.nav >> text=القَطة'); await a.click('text=قَطة جديدة'); await a.fill('#name', 'رحلة'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#others', 'khalid'); await a.click('dialog .chip:has-text("أشخاص أحددهم")'); await shot(a, '11-new-qatta'); await a.click('text=إنشاء القَطة');
+await a.goto(URL_ + '#/qattas'); await a.click('text=قَطة جديدة'); await a.fill('#name', 'رحلة'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#others', 'khalid'); await a.click('dialog .chip:has-text("أشخاص أحددهم")'); await shot(a, '11-new-qatta'); await a.click('text=إنشاء القَطة');
 await a.waitForSelector('.hero'); assert.match(a.url(), /#\/qatta\//);
 for (const p of [s, k]) { await reload(p); await p.click('.wait .btn:text-is("قبول")'); await p.waitForSelector('.hero'); assert.equal(await p.locator('.btn:has-text("تسجيلة")').count(), 0); }
 await reload(a);
@@ -84,7 +84,7 @@ const [dl] = await Promise.all([a.waitForEvent('download'), a.click('text=تنز
 // الرئيسية والسجل والرجوع
 await a.click('.nav >> text=حسابي'); await a.waitForTimeout(400); await shot(a, '17-home'); if (OUT) await a.screenshot({ path: `${OUT}/17-home-full.png`, fullPage: true });
 await a.click('.top .bell'); await a.waitForTimeout(400); await shot(a, '18-log'); await a.goBack(); await a.waitForSelector('.sums');
-await a.click('.nav .mid'); await a.waitForSelector('dialog[open]'); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' }); await a.waitForSelector('.sums');
+await a.click('.nav .mid'); await a.waitForSelector('dialog .row:has-text("رحلة")'); await shot(a, '32-menu'); await a.click('dialog .row:has-text("رحلة")'); await a.waitForSelector('dialog .reasons'); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' }); await a.waitForSelector('.sums');
 // إعادة فتح الموقع: الآية ثم الرقم السري
 await a.reload(); await a.click('.land'); await a.click('text=ابدأ'); await a.fill('#pin', '2580'); await a.waitForSelector('.nav');
 // إيقاف طلبات الإضافة ثم تشغيلها
@@ -92,7 +92,7 @@ await k.click('.nav >> text=المزيد'); assert.equal(await k.getAttribute('[
 await a.click('.top [aria-label="إضافة شخص"]'); await a.fill('dialog #find', 'khalid'); await a.click('dialog button:text-is("بحث")'); await a.waitForSelector('dialog .err:has-text("أوقف")'); await a.click('dialog >> text=إلغاء'); await a.waitForSelector('dialog', { state: 'hidden' });
 await k.click('[role=switch]'); await k.waitForSelector('[role=switch][aria-checked=true]');
 // اختصار الهاتف يفتح التسجيل بعد الرقم السري، والرجوع يعيد إلى الرئيسية
-await a.goto('about:blank'); await a.goto(URL_ + '#/new'); await a.click('.land'); await a.click('text=ابدأ'); await a.fill('#pin', '2580'); await a.waitForSelector('dialog [value=claim]', { state: 'attached' }); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' }); await a.waitForSelector('.sums');
+await a.goto('about:blank'); await a.goto(URL_ + '#/new'); await a.click('.land'); await a.click('text=ابدأ'); await a.fill('#pin', '2580'); await a.waitForSelector('dialog >> text=تسجيل سداد', { state: 'attached' }); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' }); await a.waitForSelector('.sums');
 // نافذة الهاتف: اختيار المحتوى والربط، ثم تشغيل نص الآيفون نفسه على خادم التجربة
 await a.click('.nav >> text=المزيد'); await a.click('text=Widgets'); await a.waitForSelector('.wdg'); await shot(a, '24-widgets'); if (OUT) await a.screenshot({ path: `${OUT}/24-widgets-full.png`, fullPage: true });
 await a.click('text=تجهيز الربط'); const href = await a.getAttribute('a[href^=intent]', 'href'); assert.match(href, /^intent:\/\/link\?t=[0-9a-f]{64}#Intent;scheme=katib;package=io\.github\.amaljefri\.katib;end$/);
@@ -111,13 +111,13 @@ let ios = await runIos('large'); assert.ok(ios.out.includes('تسجيل') && ios
 await a.click('[data-act=widget-show][data-v=debts]'); await a.waitForSelector('[data-v=debts][aria-checked=false]'); ios = await runIos('small'); assert.ok(!ios.out.includes('عليّ') && ios.out.includes('القَطة')); assert.deepEqual(ios.urls, [URL_ + '#/new']);
 await a.click('text=إيقاف كل النوافذ'); await a.waitForSelector('text=إيقاف كل النوافذ', { state: 'detached' }); ios = await runIos('medium'); assert.ok(ios.out.some((t) => t.includes('لربط النافذة')));
 // دين بلا مهلة: يظهر كذلك للطرفين، ولا زر تمديد عند الدائن
-await a.click('.nav .mid'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '12'); await a.click('dialog .chip:has-text("بدون مهلة")'); await shot(a, '25-noterm'); await a.click('text=إرسال المطالبة'); await a.waitForSelector('dialog', { state: 'hidden' });
+await a.click('.nav .mid'); await a.click('dialog >> text=تسجيل دين'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '12'); await a.click('dialog .chip:has-text("بدون مهلة")'); await shot(a, '25-noterm'); await a.click('text=إرسال المطالبة'); await a.waitForSelector('dialog', { state: 'hidden' });
 await reload(s); await s.click('.nav >> text=حسابي'); await s.waitForSelector('.wait >> text=بدون مهلة'); await s.click('.wait >> text=الرد'); assert.match(await s.textContent('dialog'), /بدون مهلة/); await pinOk(s, 'قبول وتسجيل الدين');
 await a.click('.nav >> text=حسابي'); await reload(a); await a.click('.tabs >> text=لي'); await a.click('.list .row:has-text("بدون مهلة")'); await a.waitForSelector('dialog >> text=المهلة'); await shot(a, '25-noterm-record'); assert.equal(await a.locator('dialog >> text=تمديد').count(), 0); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' });
 // الثقة: رسالة قبل التشغيل، ثم يُسجَّل الدين دون موافقة سارة، ثم الإيقاف
 await s.goto(URL_ + '#/people'); await s.waitForTimeout(400); await s.click('.list .row:has-text("أحمد")'); await shot(s, '27-person'); await s.click('[data-act=trust]'); await s.waitForSelector('dialog >> text=دون أن تُطلب موافقتك'); await shot(s, '27-trust');
 await s.click('dialog button:text-is("إلغاء")'); await s.waitForSelector('[data-act=trust][aria-checked=false]'); await s.click('[data-act=trust]'); await s.click('dialog button:text-is("موافق")'); await s.waitForSelector('[data-act=trust][aria-checked=true]'); await shot(s, '27-trust-on');
-await a.click('.nav .mid'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '9'); await a.click('text=إرسال المطالبة'); await a.waitForSelector('#toast >> text=سُجّل الدين مباشرة');
+await a.click('.nav .mid'); await a.click('dialog >> text=تسجيل دين'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '9'); await a.click('text=إرسال المطالبة'); await a.waitForSelector('#toast >> text=سُجّل الدين مباشرة');
 // تم السداد من صاحب المبلغ: يُخصم فوراً دون انتظار سارة
 await a.goto(URL_ + '#/home'); await a.click('[role=tab][data-v=owed]'); await a.click('.list .row:has-text("9")'); await shot(a, '28-debt'); await a.click('dialog button:text-is("تم السداد")'); await a.fill('#amount', '4'); await shot(a, '28-received'); await pinOk(a, 'تم السداد'); await a.waitForSelector('#toast >> text=سُجّل السداد'); await a.waitForSelector('.list .row:has-text("5")'); await shot(a, '28-after');
 await s.click('[data-act=trust]'); await s.waitForSelector('[data-act=trust][aria-checked=false]'); assert.equal(await s.locator('dialog .line >> text=5').count() > 0, true); await s.goBack(); await s.waitForSelector('dialog', { state: 'hidden' }); await s.goto(URL_ + '#/home'); await s.waitForSelector('.sums'); assert.equal(await s.locator('.wait').count(), 0);
@@ -143,6 +143,14 @@ for (const [btn, sum] of [['تنزيل السجل فقط', '218.50'], ['تنزي
   await a.waitForSelector('dialog', { state: 'hidden' }); await a.waitForSelector(`.billsum bdi:text-is("${sum}")`);
 }
 assert.equal(await a.locator('main .list li').count(), 2);
+// لوحة الفواتير في حسابي، ثم تخصيص الأزرار واللوحات وحفظها مع الحساب
+await a.goto(URL_ + '#/bills'); await a.click('.row:has-text("قهوة")'); await a.fill('#amount', '25'); await a.click('text=إضافة المبلغ'); await a.waitForSelector('dialog .sumline >> text=25'); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' });
+await a.click('.nav >> text=حسابي'); await a.waitForSelector('.pbills .billsum bdi:text-is("25")'); await a.waitForSelector('.pbills .row:has-text("قهوة")'); if (OUT) { await a.waitForTimeout(500); await a.screenshot({ path: `${OUT}/33-home.png`, fullPage: true }); }
+await a.click('.nav >> text=المزيد'); await a.click('text=تخصيص الواجهة'); await a.waitForSelector('.arrange'); await a.waitForTimeout(400); await shot(a, '33-layout');
+const nav = () => a.locator('.nav span').allTextContents(); assert.deepEqual(await nav(), ['حسابي', 'فواتير', 'تسجيل', 'المخزن', 'المزيد']);
+await a.click('[data-k=nav][data-v=store][data-do=up]'); await a.click('[data-k=nav][data-v=bills][data-do=off]'); await a.click('[data-k=nav][data-v=qattas][data-do=on]'); await a.click('[data-k=nav][data-v=pay][data-do=on]'); await a.click('[data-k=home][data-v=bills][data-do=up]'); await a.click('[data-k=home][data-v=qatta][data-do=off]'); await a.click('[data-k=home][data-v=store][data-do=on]');
+assert.deepEqual(await nav(), ['حسابي', 'المخزن', 'القَطة', 'تسجيل', 'السداد', 'المزيد']); await a.waitForTimeout(900); await a.goto(URL_ + '#/home'); await a.reload(); await a.click('.land'); await a.click('text=ابدأ'); await a.fill('#pin', '2580'); await a.waitForSelector('.nav'); assert.deepEqual(await nav(), ['حسابي', 'المخزن', 'القَطة', 'تسجيل', 'السداد', 'المزيد']); assert.equal(await a.locator('.qcard').count(), 0); await a.waitForSelector('main >> text=عدد المنتجات: 2'); await a.waitForTimeout(500); await shot(a, '33-custom');
+await a.goto(URL_ + '#/layout'); for (const k of ['people']) await a.click(`[data-k=nav][data-v=${k}][data-do=on]`); await a.waitForSelector('text=الشريط ممتلئ');
 // إشعارات الجوال: اشتراك وهمي من المتصفح، ثم رسالة حقيقية لعامل الخدمة
 await db.exec(`update katib.push_key set public_key = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8'`); await reload(s);
 await s.context().grantPermissions(['notifications', 'clipboard-read', 'clipboard-write']);
@@ -172,7 +180,7 @@ await signOut(s); await login(s, 'sara', 'Newpass-123'); await s.waitForSelector
 await a.setViewportSize({ width: 320, height: 640 });
 for (const lang of ['ar', 'en']) {
   await a.goto(URL_ + '#/more'); await a.click(`.chip-btn[data-v=${lang}]`);
-  for (const h of ['home', 'pay', 'qattas', 'log', 'more', 'people', 'statement', 'account', 'widgets', 'store', 'bills']) { await a.goto(URL_ + '#/' + h); await a.waitForTimeout(350); const w = await a.evaluate(() => document.documentElement.scrollWidth); assert.ok(w <= 320, `${h} ${lang}: ${w}`); if (lang === 'en' && h === 'home') await shot(a, '19-en-small'); }
+  for (const h of ['home', 'pay', 'qattas', 'log', 'more', 'people', 'statement', 'account', 'widgets', 'store', 'bills', 'layout']) { await a.goto(URL_ + '#/' + h); await a.waitForTimeout(350); const w = await a.evaluate(() => document.documentElement.scrollWidth); assert.ok(w <= 320, `${h} ${lang}: ${w}`); if (lang === 'en' && h === 'home') await shot(a, '19-en-small'); }
   await a.goto(URL_ + '#/qattas'); await a.click('.list a.row'); await a.waitForSelector('.hero'); assert.ok(await a.evaluate(() => document.documentElement.scrollWidth) <= 320); await shot(a, '20-small-' + lang);
 }
 assert.deepEqual(errors, []);

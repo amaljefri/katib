@@ -381,6 +381,14 @@ test('فواتير: المبالغ تزيد العداد، والتصفير يش
   await fails(as(db, m, 'select * from katib.spends'), 'permission denied');
 });
 
+test('تخصيص الواجهة: يُحفظ لصاحبه، ويرفض ما لا يصلح', async () => {
+  const m = await newUser(db, 'layout1', 'رنا', 'السالم'), of = async (u) => (await call(u, 'kt_state')).me.layout;
+  assert.equal(await of(m), null);
+  await call(m, 'kt_set_layout', { p_nav: ['store', 'home'], p_home: [] }); assert.deepEqual(await of(m), { nav: ['store', 'home'], home: [] }); assert.equal(await of(a), null);
+  await fails(call(m, 'kt_set_layout', { p_nav: ['<b>'], p_home: [] }), 'invalid_layout'); await fails(call(m, 'kt_set_layout', { p_nav: Array(6).fill('home'), p_home: [] }), 'invalid_layout');
+  await call(m, 'kt_set_layout', { p_nav: null, p_home: null }); assert.equal(await of(m), null);
+});
+
 test('الإشعارات: للطرف الآخر فقط، ولأجهزة خدمات معروفة، ولا يقرأ المفتاح أحد', async () => {
   const d = await makeDb(), m = await newUser(d, 'push1', 'علي', 'السالم'), n = await newUser(d, 'push2', 'هند', 'الفهد');
   await d.exec(`create schema net; create table net.sent (url text, headers jsonb, body jsonb);

@@ -5,11 +5,10 @@ const STEPS = () => [
   ['.top [data-s=add-person]', L('إضافة الأشخاص', 'Add people'), L('ابدأ من هنا: أضف أصحابك بمعرّفهم لتسجّل معهم.', 'Start here: add friends by their ID.')],
   ['.top .bell', L('التنبيهات', 'Alerts'), L('كل عملية بينك وبين غيرك تجدها هنا، وتصلك على الإيميل.', 'Every operation appears here and is emailed to you.')],
   ['.sums', L('عليّ ولي', 'I owe, owed to me'), L('مجموع ما عليك للناس، ومجموع ما لك عندهم.', 'What you owe people and what they owe you.')],
-  ['.nav .mid i', L('تسجيل', 'Record'), L('طالب بمبلغ لك، أو سجّل ديناً عليك، أو أضف مصروفاً في القَطة.', 'Claim money, record a debt, or add a shared cost.')],
-  ['.nav [href="#/pay"]', L('السداد', 'Repay'), L('سدد ما عليك. يُخصم بعد أن يؤكد صاحبه استلامه.', 'Repay what you owe. It counts once they confirm.')],
-  ['.nav [href="#/qattas"]', L('القَطة', 'Qatta'), L('اجمع أصحابك، وكاتب يحسب نصيب كل واحد ومن يحوّل لمن.', 'Group your friends; Katib works out who pays whom.')],
-  ['.nav [href="#/store"]', L('المخزن', 'Stock'), L('أضف منتجاتك بالحبة أو الصندوق، وتابع كم بقي منها.', 'Add products by piece or box and track what is left.')],
+  ['.qcard', L('القَطة', 'Qatta'), L('اجمع أصحابك، وكاتب يحسب نصيب كل واحد ومن يحوّل لمن.', 'Group your friends; Katib works out who pays whom.')],
   ['.nav [href="#/bills"]', L('فواتير', 'Bills'), L('أضف فاتورة بأيقونة، وسجّل كل مبلغ تصرفه فيها.', 'Add a bill with an icon and record each amount you spend.')],
+  ['.nav .mid i', L('تسجيل', 'Record'), L('سجّل ديناً لك أو عليك، أو مصروفاً على القَطة، أو سداداً.', 'Record a debt, a shared cost, or a repayment.')],
+  ['.nav [href="#/store"]', L('المخزن', 'Stock'), L('أضف منتجاتك بالحبة أو الصندوق، وتابع كم بقي منها.', 'Add products by piece or box and track what is left.')],
   ['.nav [href="#/more"]', L('المزيد', 'More'), L('معرّفك، وحسابك البنكي، وكشف الحساب، والإعدادات.', 'Your ID, bank account, statement and settings.')],
 ];
 let el = null, app, i = 0, steps, done;
@@ -39,7 +38,7 @@ function step() {
 }
 export function startTour(root, onDone) {
   endTour();
-  app = root; done = onDone; i = 0; steps = STEPS();
+  app = root; done = onDone; i = 0; steps = STEPS().filter(([q]) => root.querySelector(q));
   scrollTo(0, 0);
   el = document.createElement('div');
   el.id = 'tour';
