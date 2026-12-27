@@ -3,6 +3,7 @@ import { rpc, session, signInGoogle, signInPassword, signInPasskey, addPasskey, 
 import * as V from './views.js';
 import { downloadReceipt } from './receipt.js';
 import { iosWidget } from './ios-widget.js';
+import { pushState, pushOn, pushOff, pushSync } from './push.js';
 import { startTour, endTour, tourOn } from './tour.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -56,6 +57,7 @@ async function route() {
 }
 async function loadPage() {
   if (S.route.name === 'qatta') return loadQatta();
+  if (S.route.name === 'more') { S.push = await pushState(); return paint(true); }
   if (S.route.name !== 'widgets') return;
   S.link = null;
   try { S.widget = await rpc('widget_state'); } catch (e) { S.fail = e.message; }
@@ -134,6 +136,7 @@ async function enter() {
   S.route = readRoute();
   shown = '';
   show('fwd');
+  pushSync().catch(() => {}); pushState().then((x) => { S.push = x; });
   await loadPage();
   if (S.route.name === 'home') setTimeout(() => tour(), 500);
 }
@@ -168,12 +171,12 @@ async function start() {
     else { await stage('login'); if (failed) toast(L('لم يكتمل الدخول. حاول مرة أخرى.', 'Sign-in did not finish. Try again.')); }
   } catch (e) { if (e.code === 'no_session') return stage('login'); S.fail = e.message; stage('failed'); }
 }
-async function leave() { await signOut(); S.st = S.q = S.widget = S.link = null; history.replaceState(null, '', '#/home'); stage('login'); }
+async function leave(keepPush) { if (keepPush !== true) await pushOff().catch(() => {}); await signOut(); S.st = S.q = S.widget = S.link = null; history.replaceState(null, '', '#/home'); stage('login'); }
 
 // ───────────── النماذج ─────────────
 const amountOf = (f) => { const a = parseAmount(f.get('amount')); need(a, 'أدخل مبلغاً صحيحاً.', 'Enter a valid amount.'); return a; };
 const pinOf = (f, k = 'pin') => { const p = digits(f.get(k)); need(/^\d{4}$/.test(p), 'أدخل رقمك السري المكوّن من 4 أرقام.', 'Enter your 4-digit PIN.'); return p; };
-const daysOf = (f) => { const d = f.get('days') === 'c' ? digits(f.get('cdays')) : f.get('days'); need(/^\d{1,4}$/.test(d) && +d > 0, 'أدخل عدد الأيام.', 'Enter the number of days.'); return +d; };
+const daysOf = (f) => { if (f.get('days') === '0') return null; const d = f.get('days') === 'c' ? digits(f.get('cdays')) : f.get('days'); need(/^\d{1,4}$/.test(d) && +d > 0, 'أدخل عدد الأيام.', 'Enter the number of days.'); return +d; };
 const idOf = (v) => { const u = String(v || '').trim().toLowerCase(); need(u, 'اكتب المعرّف.', 'Enter the ID.'); return u; };
 const invitesOf = (f) => [...new Set([...f.getAll('users'), ...String(f.get('others') || '').toLowerCase().split(/\s+/).filter(Boolean)])].map((username) => ({ username }));
 const profileArgs = (f) => ({ p_first: f.get('first'), p_last: f.get('last'), p_username: f.get('username'), p_bank_account: digits(f.get('bank_account')), p_bank_name: f.get('bank_name') });
@@ -297,14 +300,22 @@ async function shareLink() {
 async function copy(v, msg) { try { await navigator.clipboard.writeText(v); toast(msg); } catch { toast(L('تعذّر النسخ. اضغط مطولاً على النص.', 'Could not copy. Long-press the text.')); } }
 const ACTS = {
   'skip-verse': () => S.skip?.(),
-  start, retry: start, close: closeSheet, share: shareLink, 'send-link': shareLink, signout: leave,
+  start, retry: start, close: closeSheet, share: shareLink, 'send-link': shareLink, signout: () => leave(),
   async 'passkey-login'() { await signInPasskey(); await freshSession(); },
   async 'passkey-add'() { await addPasskey(); toast(L('فُعّل الدخول بالبصمة على هذا الجهاز', 'Biometric sign-in is on for this device')); },
   async google() { store.set('katib-oauth', '1'); try { await signInGoogle(); } catch (e) { store.set('katib-oauth'); throw e; } },
-  async forgot() { store.set('katib-reset', '1'); await leave(); toast(L('ادخل من جديد ثم اختر رقماً سرياً.', 'Sign in again, then choose a PIN.')); },
+  async forgot() { store.set('katib-reset', '1'); await leave(true); toast(L('ادخل من جديد ثم اختر رقماً سرياً.', 'Sign in again, then choose a PIN.')); },
   sheet: (d) => openSheet(d.s, d.id),
   go: (d) => go(d.v),
   adds: () => { const on = !S.st.me.adds; return commit('set_adds', { p_on: on }, on ? L('طلبات الإضافة تعمل', 'Add requests are on') : L('أوقفت طلبات الإضافة', 'Add requests are off'), () => {}); },
+  async push() {
+    if (S.push === 'none') return toast(V.pushNote());
+    if (S.push === 'ios' || S.push === 'denied') return openSheet('push-help');
+    if (S.push === 'on') { await pushOff(); toast(L('أوقفت الإشعارات على هذا الجهاز', 'Notifications are off on this device')); }
+    else { await pushOn(S.st.me.push_key); }
+    S.push = await pushState(); paint(true);
+    if (S.push === 'denied') openSheet('push-help');
+  },
   phone: (d) => { S.phone = d.v; paint(true); },
   async 'widget-show'(d) { const s = S.widget.show; S.widget = await rpc('widget_show', { p_show: s.includes(d.v) ? s.filter((x) => x !== d.v) : [...s, d.v] }); paint(true); },
   async 'widget-link'() { S.link = await rpc('widget_link'); S.widget.links = Math.min(5, S.widget.links + 1); paint(true); },

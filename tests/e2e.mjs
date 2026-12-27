@@ -5,8 +5,8 @@ import { serve } from './dev-server.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const OUT = process.env.SHOTS, URL_ = 'http://localhost:5199/';
-const { server } = await serve(5199);
-const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
+const { server, db } = await serve(5199);
+const browser = await chromium.launch({ channel: 'chromium', env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
 const errors = [];
 async function user(username, first, last, bank) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-SA', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
@@ -110,12 +110,28 @@ const owed = (await a.textContent('.wt strong.pos')).trim();
 let ios = await runIos('large'); assert.ok(ios.out.includes('تسجيل') && ios.out.includes(owed) && ios.out.some((t) => t.includes('سارة الحربي')), JSON.stringify(ios.out)); assert.deepEqual(ios.urls, [URL_ + '#/home', URL_ + '#/new']);
 await a.click('[data-act=widget-show][data-v=debts]'); await a.waitForSelector('[data-v=debts][aria-checked=false]'); ios = await runIos('small'); assert.ok(!ios.out.includes('عليّ') && ios.out.includes('القَطة')); assert.deepEqual(ios.urls, [URL_ + '#/new']);
 await a.click('text=إيقاف كل النوافذ'); await a.waitForSelector('text=إيقاف كل النوافذ', { state: 'detached' }); ios = await runIos('medium'); assert.ok(ios.out.some((t) => t.includes('لربط النافذة')));
+// دين بلا مهلة: يظهر كذلك للطرفين، ولا زر تمديد عند الدائن
+await a.click('.nav .mid'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '12'); await a.click('dialog .chip:has-text("بدون مهلة")'); await shot(a, '25-noterm'); await a.click('text=إرسال المطالبة'); await a.waitForSelector('dialog', { state: 'hidden' });
+await reload(s); await s.click('.nav >> text=حسابي'); await s.waitForSelector('.wait >> text=بدون مهلة'); await s.click('.wait >> text=الرد'); assert.match(await s.textContent('dialog'), /بدون مهلة/); await pinOk(s, 'قبول وتسجيل الدين');
+await a.click('.nav >> text=حسابي'); await reload(a); await a.click('.tabs >> text=لي'); await a.click('.list .row:has-text("بدون مهلة")'); await a.waitForSelector('dialog >> text=المهلة'); await shot(a, '25-noterm-record'); assert.equal(await a.locator('dialog >> text=تمديد').count(), 0); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' });
+// إشعارات الجوال: اشتراك وهمي من المتصفح، ثم رسالة حقيقية لعامل الخدمة
+await db.exec(`update katib.push_key set public_key = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8'`); await reload(s);
+await s.context().grantPermissions(['notifications', 'clipboard-read', 'clipboard-write']);
+await s.evaluate(() => { let sub = null; const P = PushManager.prototype;
+  P.getSubscription = async () => sub; P.subscribe = async (o) => { if (o.applicationServerKey.length !== 65) throw 1; return (sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/e2e', toJSON: () => ({ endpoint: sub.endpoint, keys: { p256dh: 'B'.repeat(87), auth: 'c'.repeat(22) } }), unsubscribe: async () => { sub = null; } }); }; });
+const subs = async () => (await db.query('select 1 from katib.push_subs')).rows.length;
+await s.click('.nav >> text=المزيد'); await s.waitForSelector('[data-act=push] >> text=إشعار على جوالك'); await shot(s, '26-push-off'); await s.click('[data-act=push]'); await s.waitForSelector('[data-act=push][aria-checked=true]'); assert.equal(await subs(), 1); await shot(s, '26-push-on');
+const cdp = await s.context().newCDPSession(s), regs = []; cdp.on('ServiceWorker.workerRegistrationUpdated', (e) => regs.push(...e.registrations)); await cdp.send('ServiceWorker.enable'); await s.waitForTimeout(300);
+await cdp.send('ServiceWorker.deliverPushMessage', { origin: URL_, registrationId: regs[0].registrationId, data: JSON.stringify({ body: 'أحمد يطالبك بمبلغ 12 ر.س', url: '#/log' }) }); await s.waitForTimeout(500);
+assert.deepEqual(await s.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.body, n.data])), [['كاتب', 'أحمد يطالبك بمبلغ 12 ر.س', '#/log']]);
+await s.click('[data-act=push]'); await s.waitForSelector('[data-act=push][aria-checked=false]'); assert.equal(await subs(), 0);
+await s.click('[data-act=push]'); await s.waitForSelector('[data-act=push][aria-checked=true]'); // يبقى مفعّلاً حتى تسجيل الخروج أدناه
 // نسيان الرقم السري: رمز جديد ثم رقم جديد
 await k.click('.nav >> text=المزيد'); await k.click('text=تغيير الرقم السري'); await k.click('text=الدخول بحساب Google'); await k.fill('#pin', '7391'); await k.fill('#pin2', '7391'); await k.click('.btn:text-is("متابعة")'); await k.waitForSelector('.nav');
 // الدخول بكلمة المرور: بالمعرّف ثم بالبريد، دون طلب الرقم السري
 const signOut = async (p) => { await p.click('.nav >> text=المزيد'); await p.click('text=تسجيل الخروج'); await p.waitForSelector('#who'); };
 const login = async (p, who, pw) => { await p.fill('#who', who); await p.fill('#password', pw); await p.click('.btn:text-is("دخول")'); };
-await signOut(s); await login(s, 'Sara', 'wrong-pass'); await s.waitForSelector('text=غير صحيحة'); await shot(s, '21-bad-login');
+await signOut(s); assert.equal(await subs(), 0); await login(s, 'Sara', 'wrong-pass'); await s.waitForSelector('text=غير صحيحة'); await shot(s, '21-bad-login');
 await login(s, 'Sara', 'Secret-sara'); await s.waitForSelector('.nav');
 await signOut(s); await login(s, 'sara@example.com', 'Secret-sara'); await s.waitForSelector('.nav');
 // تغيير كلمة المرور من معلوماتي

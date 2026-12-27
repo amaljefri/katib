@@ -33,6 +33,7 @@ const ERR = {
   invalid_percent: ['مجموع النسب يجب أن يكون 100%، ولكل شخص نسبة.', 'Percentages must add up to 100%, with a share for everyone.'],
   adds_off: ['هذا الشخص أوقف استقبال طلبات الإضافة.', 'This person is not receiving add requests.'],
   widget_empty: ['اختر شيئاً واحداً على الأقل لتعرضه النافذة.', 'Choose at least one thing to show.'],
+  push_unsupported: ['متصفحك لا يدعم إشعارات الجوال. جرّب Chrome أو Safari.', 'This browser cannot receive notifications. Try Chrome or Safari.'],
   invalid_payer: ['اختر من دفع.', 'Choose who paid.'],
   reason_needed: ['اختر رمزاً أو اكتب السبب.', 'Pick a symbol or write the reason.'],
   balance_not_zero: ['لا يمكن الخروج قبل تصفير الرصيد وتأكيد التحويلات.', 'The balance must be zero and transfers confirmed before leaving.'],

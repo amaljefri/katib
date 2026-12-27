@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { encrypt, newKeys, vapid, unb64, b64 } from '../supabase/functions/push/webpush.js';
 import { makeDb, as, rpc, newUser, authUser, uuid } from './db.mjs';
 
 const PIN = '2580';
@@ -294,4 +295,56 @@ test('نافذة الهاتف: رابط للقراءة فقط يعرض ما اخ
   for (let i = 0; i < 6; i++) await call(m, 'kt_widget_link');
   assert.equal((await call(m, 'kt_widget_state')).links, 5); assert.equal((await anon(t)).ok, false);
   const t2 = await call(m, 'kt_widget_link'); assert.equal((await call(m, 'kt_widget_off')).links, 0); assert.equal((await anon(t2)).ok, false);
+});
+
+test('دين بلا مهلة: يُقبل بلا تاريخ استحقاق، ولا تُفرض عليه مهلة لاحقاً', async () => {
+  const d = uuid(); await call(a, 'kt_claim_debt', { p_id: d, p_debtor: s, p_amount: 1500, p_days: null });
+  const get = async () => (await call(s, 'kt_state')).debts.find((y) => y.id === d);
+  assert.equal((await get()).days, null);
+  await call(s, 'kt_respond_debt', { p_debt: d, p_accept: true, p_pin: PIN });
+  const y = await get(); assert.deepEqual([y.status, y.due], ['active', null]);
+  await fails(call(a, 'kt_extend_debt', { p_debt: d, p_days: 3, p_pin: PIN }), 'not_found');
+  await call(s, 'kt_request_debt', { p_id: uuid(), p_creditor: a, p_amount: 100, p_days: null });
+  await fails(call(s, 'kt_request_debt', { p_id: uuid(), p_creditor: a, p_amount: 100, p_days: 0 }), 'invalid_days');
+});
+
+test('الإشعارات: للطرف الآخر فقط، ولأجهزة خدمات معروفة، ولا يقرأ المفتاح أحد', async () => {
+  const d = await makeDb(), m = await newUser(d, 'push1', 'علي', 'السالم'), n = await newUser(d, 'push2', 'هند', 'الفهد');
+  await d.exec(`create schema net; create table net.sent (url text, headers jsonb, body jsonb);
+    create function net.http_post(url text, body jsonb default null, params jsonb default null, headers jsonb default null, timeout_milliseconds int default 5000)
+      returns bigint language sql as $$ insert into net.sent values (url, headers, body); select 1::bigint $$;`);
+  const sent = async () => (await d.query('select headers, body from net.sent')).rows, P = 'B'.repeat(87), A = 'c'.repeat(22);
+  const on = (u, e) => rpc(d, u, 'kt_push_on', { p_endpoint: e, p_key: P, p_auth: A });
+  const E = 'https://fcm.googleapis.com/fcm/send/1', E2 = 'https://web.push.apple.com/Qx';
+  await on(m, E); await on(n, E2); await on(n, E2);
+  assert.equal((await sent()).length, 2); // إشعار تجربة لكل جهاز جديد مرة واحدة
+  for (const bad of ['http://fcm.googleapis.com/x', 'https://evil.com/fcm.googleapis.com/', 'https://fcm.googleapis.com.evil.com/x', 'https://127.0.0.1/', 'https://fcm.googleapis.com@evil.com/']) await fails(on(m, bad), 'push_unsupported');
+  await rpc(d, m, 'kt_invite_person', { p_username: 'push2' }); await rpc(d, n, 'kt_invite_person', { p_username: 'push1' });
+  await d.exec('delete from net.sent');
+  await rpc(d, m, 'kt_claim_debt', { p_id: uuid(), p_debtor: n, p_amount: 5000, p_days: null, p_note: 'عشاء' });
+  const [x1, ...rest] = await sent(); assert.equal(rest.length, 0);
+  assert.match(x1.headers['x-katib-secret'], /^[0-9a-f]{64}$/);
+  assert.deepEqual(x1.body.items.map((i) => [i.endpoint, i.url]), [[E2, '#/home']]); assert.match(x1.body.items[0].body, /^علي السالم يطالبك بمبلغ 50 ر\.س.*\nالسبب: عشاء$/);
+  // الجهاز نفسه لمستخدم آخر ينتقل إليه، والإيقاف لصاحبه فقط
+  await on(m, E2); await rpc(d, n, 'kt_push_off', { p_endpoint: E2 });
+  assert.deepEqual((await d.query('select user_id from katib.push_subs where endpoint = $1', [E2])).rows, [{ user_id: m }]);
+  await rpc(d, m, 'kt_push_off', { p_endpoint: E2 }); assert.equal((await d.query('select 1 from katib.push_subs')).rows.length, 1);
+  for (const role of ['anon', 'authenticated']) for (const f of ['kt_push_config()', `kt_push_init('x', '{}')`, `kt_push_gone('x')`]) await fails(as(d, m, 'select public.' + f, [], { role }), 'permission denied');
+  await rpc(d, null, 'kt_push_init', { p_public: 'PUB', p_private: { d: 'x' } }, { role: 'service_role' });
+  assert.equal((await rpc(d, null, 'kt_push_init', { p_public: 'NEW', p_private: { d: 'y' } }, { role: 'service_role' })).public, 'PUB');
+  assert.equal((await rpc(d, m, 'kt_state')).me.push_key, 'PUB');
+  // تعطّل الإرسال لا يوقف التسجيل
+  await d.exec('drop table net.sent'); await on(n, E2); await rpc(d, m, 'kt_claim_debt', { p_id: uuid(), p_debtor: n, p_amount: 100, p_days: 7 });
+});
+
+test('تشفير الإشعار يطابق مثال المعيار RFC 8291، والتوقيع صحيح', async () => {
+  const pub = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8', raw = unb64(pub), EC = { name: 'ECDH', namedCurve: 'P-256' };
+  const jwk = { kty: 'EC', crv: 'P-256', x: b64(raw.slice(1, 33)), y: b64(raw.slice(33)), d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw' };
+  const keys = { publicKey: await crypto.subtle.importKey('raw', raw, EC, true, []), privateKey: await crypto.subtle.importKey('jwk', jwk, EC, false, ['deriveBits']) };
+  const out = await encrypt('When I grow up, I want to be a watermelon', { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' }, { salt: unb64('DGv6ra1nlYgDCS1FRnbzlw'), keys });
+  assert.equal(b64(out), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+  const k = await newKeys(), [, t] = (await vapid('https://web.push.apple.com/abc', k.public, k.private, 'https://x.y/')).match(/^vapid t=(.+), k=/), [h, c, sig] = t.split('.');
+  assert.equal(JSON.parse(Buffer.from(c, 'base64url')).aud, 'https://web.push.apple.com');
+  const vk = await crypto.subtle.importKey('raw', unb64(k.public), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, vk, unb64(sig), new TextEncoder().encode(h + '.' + c)));
 });

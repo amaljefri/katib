@@ -41,6 +41,7 @@ export const dateTime = fmt({ dateStyle: 'medium', timeStyle: 'short' });
 export const dateOnly = fmt({ dateStyle: 'medium' });
 
 export function daysWord(n) {
+  if (n == null) return L('بدون مهلة', 'No due date');
   if (lang === 'en') return n === 1 ? '1 day' : `${n} days`;
   return n === 1 ? 'يوم واحد' : n === 2 ? 'يومان' : n % 100 >= 3 && n % 100 <= 10 ? `${n} أيام` : `${n} يوماً`;
 }
