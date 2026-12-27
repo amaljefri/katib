@@ -259,7 +259,7 @@ export const sameProduct = (a, b) => a.name === b.name && a.box === b.box && a.w
 export const knownProducts = () => [...S.store, ...S.past.filter((p) => !S.store.some((x) => sameProduct(x, p)))];
 function store() {
   const add = html`<button class="btn" data-act="sheet" data-s="product-edit">${icon('plus')} ${L('إضافة منتج', 'Add product')}</button>`;
-  return html`<h1>${L('المخزن', 'Stock')}</h1><section class="card">${!S.store ? html`<p class="mut">${S.fail || L('لحظة…', 'One moment…')}</p>` : S.store.length ? html`<ul class="list">${S.store.map((p) => html`<li class="prod"><button class="row" data-act="sheet" data-s="product" data-id="${p.id}"><span class="grow"><b>${p.name}</b>${p.unit ? html` <span class="mut small">${weightOf(p)}</span>` : ''}<small class="qty">${stock(p)}</small></span></button>
+  return html`<h1>${L('المخزن', 'Stock')}</h1><section class="card">${!S.store ? html`<p class="mut">${S.fail || L('لحظة…', 'One moment…')}</p>` : S.store.length ? html`<ul class="list">${S.store.map((p) => html`<li class="prod" data-p="${p.id}"><button class="row" data-act="sheet" data-s="product" data-id="${p.id}"><span class="grow"><b>${p.name}</b>${p.unit ? html` <span class="mut small">${weightOf(p)}</span>` : ''}<small class="qty">${stock(p)}</small></span></button>
     <button class="round" data-act="take" data-id="${p.id}" data-by="-1" aria-label="${L('سحب حبة من', 'Remove one piece of')} ${p.name}" ${p.qty ? '' : html`disabled`}>${icon('minus')}</button><button class="round" data-act="take" data-id="${p.id}" data-by="1" aria-label="${L('إضافة حبة إلى', 'Add one piece of')} ${p.name}">${icon('plus')}</button></li>`)}</ul>` : empty(L('لا توجد منتجات بعد.', 'No products yet.'))}</section>${S.store ? add : ''}`;
 }
 

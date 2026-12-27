@@ -77,10 +77,28 @@ async function loadStore() {
 // أزرار + و − في القائمة: تتغير الكمية على الشاشة فوراً، وتُرسل الضغطات المتتابعة مجموعة.
 const moves = new Map();
 let moving = false;
+const prodRow = (id) => app.querySelector(`.prod[data-p="${id}"]`);
+// حركة الكمية: الرقم ينزلق مع اتجاه التغيير، و«+1» أو «−1» تطير من الزر.
+function bump(id, by) {
+  const li = !calm.matches && prodRow(id); if (!li) return;
+  const up = by > 0, btn = $(`[data-by="${by}"]`, li), r = btn.getBoundingClientRect(), tag = document.createElement('span');
+  $('.qty', li).animate([{ transform: `translateY(${up ? 12 : -12}px)`, opacity: 0, color: up ? 'var(--acc)' : 'var(--neg)' }, { transform: 'none', opacity: 1, color: up ? 'var(--acc)' : 'var(--neg)', offset: 0.55 }, {}], { duration: 420, easing: 'cubic-bezier(.2,.8,.3,1)' });
+  btn.animate([{ transform: 'scale(.82)' }, { transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+  tag.className = 'fly ' + (up ? 'pos' : 'neg'); tag.textContent = up ? '+1' : '−1'; tag.ariaHidden = 'true';
+  tag.style.left = r.left + r.width / 2 + 'px'; tag.style.top = r.top + 'px'; document.body.append(tag);
+  tag.animate([{ transform: 'translate(-50%, 6px) scale(.7)', opacity: 0 }, { transform: 'translate(-50%, -8px) scale(1.1)', opacity: 1, offset: 0.3 }, { transform: 'translate(-50%, -34px)', opacity: 0 }], { duration: 650, easing: 'ease-out' }).onfinish = () => tag.remove();
+}
+// صف المنتج: ينفتح عند الإضافة وينطوي عند الحذف.
+const fold = (li, out) => {
+  li.style.overflow = 'hidden';
+  const shut = { height: 0, opacity: 0, transform: `translateX(${document.dir === 'rtl' ? '' : '-'}40px)` }, open = { height: li.offsetHeight + 'px', opacity: 1, transform: 'none' };
+  const a = li.animate(out ? [open, shut] : [shut, open], { duration: 320, easing: 'cubic-bezier(.3,.7,.2,1)', fill: out ? 'forwards' : 'none' });
+  return a.finished.catch(() => {}).then(() => { li.style.overflow = ''; });
+};
 function take(id, by) {
   const p = S.store.find((x) => x.id === id);
   if (!p || p.qty + by < 0) return;
-  p.qty += by; moves.set(id, (moves.get(id) || 0) + by); paint(true);
+  p.qty += by; moves.set(id, (moves.get(id) || 0) + by); paint(true); bump(id, by);
   if (!moving) sendMoves();
 }
 async function sendMoves() {
@@ -261,7 +279,7 @@ const FORMS = {
     const same = !S.arg && S.store.find((p) => V.sameProduct(p, item));
     if (same) { need(qty, 'أدخل عدداً صحيحاً.', 'Enter a whole number.'); stocked(await rpc('move_product', { p_id: same.id, p_by: qty })); closeSheet(); paint(true); return toast(L('أُضيفت الكمية إلى ', 'Added to ') + same.name); }
     stocked(await rpc('save_product', { p_id: S.arg || S.reqId, p_name: item.name, p_box: box, p_qty: qty, p_weight: item.weight, p_unit: item.unit }));
-    const edit = S.arg; closeSheet(); paint(true); toast(edit ? L('حُفظ المنتج', 'Product saved') : L('أُضيف المنتج', 'Product added'));
+    const edit = S.arg, li = (closeSheet(), paint(true), !edit && !calm.matches && prodRow(S.reqId)); if (li) fold(li); toast(edit ? L('حُفظ المنتج', 'Product saved') : L('أُضيف المنتج', 'Product added'));
   },
   async move(f, v) { stocked(await rpc('move_product', { p_id: S.arg, p_by: +v * countOf(f.get('count'), 1) * +f.get('by') })); openSheet('product', S.arg); paint(true); toast(v === '1' ? L('أُضيفت الكمية', 'Quantity added') : L('سُحبت الكمية', 'Quantity removed')); },
   async respond(f, v) { await commit('respond_debt', { p_debt: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('سُجّل الدين', 'Debt recorded') : L('رفضت الطلب', 'Request rejected')); },
@@ -397,7 +415,7 @@ const ACTS = {
     f.elements[p.box ? 'boxes' : 'qty'].focus();
   },
   take: (d) => { take(d.id, +d.by); },
-  async 'product-gone'(d) { stocked(await rpc('remove_product', { p_id: d.id })); closeSheet(); paint(true); toast(L('حُذف المنتج', 'Product deleted')); },
+  async 'product-gone'(d) { stocked(await rpc('remove_product', { p_id: d.id })); closeSheet(); const li = prodRow(d.id); if (li && !calm.matches) await fold(li, true); paint(true); toast(L('حُذف المنتج', 'Product deleted')); },
   trust: (d) => (S.st.people.find((p) => p.user === d.id)?.trust ? commit('set_trust', { p_person: d.id, p_on: false }, L('أوقفت الثقة', 'Trust is off'), () => openSheet('person', d.id)) : openSheet('trust', d.id)),
   'trust-on': (d) => commit('set_trust', { p_person: d.id, p_on: true }, L('مُنحت الثقة', 'Trust is on'), () => openSheet('person', d.id)),
   tour: () => { go('home'); setTimeout(() => tour(true), 500); },

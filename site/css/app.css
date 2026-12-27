@@ -151,3 +151,4 @@ html[data-nav=fwd]{--x:calc(var(--d)*36px)}html[data-nav=back]{--x:calc(var(--d)
 form+.acts+.btn{margin-top:10px}
 .reasons.icons{grid-template-columns:repeat(6,1fr)}.reasons.icons label{min-height:48px}
 .billhead{display:flex;align-items:center;gap:12px}.billhead h2{margin:0}.billsum{font-size:1.4rem}.spends .round{flex:none;color:var(--mut)}.spends+.btn{margin-top:12px}
+.fly{position:fixed;z-index:6;pointer-events:none;font-weight:700;font-size:1.15rem;direction:ltr}.prod .qty{will-change:transform}
