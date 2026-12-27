@@ -224,35 +224,45 @@ test('الدخول بالمعرّف وكلمة المرور: البريد لا �
   assert.deepEqual(await login('fahad', 'Secret-123'), { ok: false, error: 'locked' });
 });
 
-test('تنبيه البريد: يصل للطرفين كلٌّ بصيغته، وفشل الإرسال لا يوقف العملية', async () => {
+test('البريد: ثلاث رسائل فقط بنصها، وفشل الإرسال لا يوقف العملية', async () => {
   const d = await makeDb();
   const a = await newUser(d, 'mail1', 'علي', 'السالم'), b = await newUser(d, 'mail2', 'هند', 'الفهد');
   await d.exec(`create schema vault; create table vault.decrypted_secrets (name text, decrypted_secret text);
     create schema net; create table net.sent (headers jsonb, body jsonb);
     create function net.http_post(url text, body jsonb default null, params jsonb default null, headers jsonb default null, timeout_milliseconds int default 5000)
       returns bigint language sql as $$ insert into net.sent values (headers, body); select 1::bigint $$;`);
+  const sent = async () => (await d.query('delete from net.sent returning body')).rows.map((r) => r.body);
+  const texts = async () => Object.fromEntries((await sent()).map((m) => [m.to[0].email.split('@')[0], m.textContent.split('\n\n')[0]]));
+  const claim = async (p_note = null) => { const id = uuid(); assert.equal((await rpc(d, a, 'kt_claim_debt', { p_id: id, p_debtor: b, p_amount: 5000, p_days: 7, p_note })).ok, true); return id; };
+  const both = { mail1: 'تم تسجيل دين بمبلغ 50 ر.س على هند الفهد', mail2: 'تم تسجيل دين بمبلغ 50 ر.س عليك من علي السالم' };
   await rpc(d, a, 'kt_invite_person', { p_username: 'mail2' });
-  const sent = async () => (await d.query('select body from net.sent')).rows.map((r) => r.body);
-  assert.equal((await sent()).length, 0); // لا مفتاح بعد
+  await rpc(d, b, 'kt_respond_person', { p_id: (await rpc(d, b, 'kt_state')).people[0].id, p_accept: true });
+  await rpc(d, b, 'kt_respond_debt', { p_debt: await claim(), p_accept: true, p_pin: PIN }); assert.deepEqual(await sent(), []); // لا مفتاح بعد
   await d.exec(`insert into vault.decrypted_secrets values ('brevo_api_key', 'k'), ('email_sender', 'katib@example.com')`);
-  const { people } = await rpc(d, b, 'kt_state');
-  await rpc(d, b, 'kt_respond_person', { p_id: people[0].id, p_accept: true });
-  const got = Object.fromEntries((await sent()).map((m) => [m.to[0].email, m.subject]));
-  assert.deepEqual(got, { 'mail1@example.com': 'كاتب: هند الفهد قبل إضافتك', 'mail2@example.com': 'كاتب: قبلت إضافة علي السالم' });
-  // السبب يصل إن وُجد، ولا يظهر سطره إن لم يوجد
-  const last = async () => (await sent()).at(-1).textContent.split('\n\n')[0];
-  const claim = (note) => rpc(d, a, 'kt_claim_debt', { p_id: uuid(), p_debtor: b, p_amount: 5000, p_days: 7, p_note: note });
-  await claim('عشاء <b>'); assert.match(await last(), /50 ر\.س.*\nالسبب: عشاء <b>$/); assert.match((await sent()).at(-1).htmlContent, /السبب: عشاء &lt;b&gt;<\/span>/); assert.doesNotMatch((await sent()).at(-1).subject, /السبب/);
-  await claim(null); assert.doesNotMatch(await last(), /السبب/); assert.doesNotMatch((await sent()).at(-1).htmlContent, /السبب|كَاتِبٌ/);
-  const q1 = uuid(), e1 = uuid(); await rpc(d, a, 'kt_create_qatta', { p_id: q1, p_name: 'بيت', p_mode: 'all', p_invites: [] });
-  await rpc(d, a, 'kt_add_entry', { p_id: e1, p_qatta: q1, p_amount: 900, p_payer: a, p_split: [a], p_icon: 'fuel', p_reason: null }); assert.match(await last(), /السبب: بنزين$/);
-  await rpc(d, a, 'kt_void_entry', { p_entry: e1, p_pin: PIN }); assert.match(await last(), /السبب: بنزين$/);
+  // الطلب والرفض والسداد بلا بريد، والدين يُرسل عند تسجيله فقط ودون السبب
+  await rpc(d, b, 'kt_respond_debt', { p_debt: await claim(), p_accept: false, p_pin: PIN }); assert.deepEqual(await sent(), []);
+  const d1 = await claim('عشاء'); assert.deepEqual(await sent(), []);
+  await rpc(d, b, 'kt_respond_debt', { p_debt: d1, p_accept: true, p_pin: PIN }); assert.deepEqual(await texts(), both);
+  await rpc(d, b, 'kt_pay_debt', { p_id: uuid(), p_debt: d1, p_amount: 1000, p_pin: PIN }); assert.deepEqual(await sent(), []);
+  const d2 = uuid(); await rpc(d, b, 'kt_request_debt', { p_id: d2, p_creditor: a, p_amount: 5000, p_days: 7, p_note: null }); assert.deepEqual(await sent(), []);
+  await rpc(d, a, 'kt_respond_debt', { p_debt: d2, p_accept: true, p_pin: PIN }); assert.deepEqual(await texts(), both);
+  await rpc(d, b, 'kt_set_trust', { p_person: a, p_on: true }); await claim(); assert.deepEqual(await texts(), both);
+  // القطة: الاسم ونصيب كل شخص، والعنوان بلا الأسماء
+  const q1 = uuid(), e1 = uuid(); await rpc(d, a, 'kt_create_qatta', { p_id: q1, p_name: 'بيت', p_mode: 'all', p_invites: [{ username: 'mail2' }] });
+  await rpc(d, b, 'kt_respond_qatta', { p_qatta: q1, p_accept: true }); assert.deepEqual(await sent(), []);
+  assert.equal((await rpc(d, a, 'kt_add_entry_split', { p_id: e1, p_qatta: q1, p_amount: 9000, p_payer: a, p_split: [a, b], p_percents: [3000, null], p_icon: 'fuel', p_reason: null })).ok, true);
+  const mails = await sent(); assert.equal(mails.length, 2);
+  for (const m of mails) {
+    assert.equal(m.subject, 'كاتب: تم تسجيل مبلغ 90 ر.س في قطة بيت');
+    assert.equal(m.textContent.split('\n\n')[0], 'تم تسجيل مبلغ 90 ر.س في قطة بيت على:\nهند الفهد: 63 ر.س\nعلي السالم: 27 ر.س');
+    assert.match(m.htmlContent, /قطة بيت على:<br><span[^>]*>هند الفهد: 63 ر\.س<br>علي السالم: 27 ر\.س<\/span><\/p>/); assert.doesNotMatch(m.htmlContent, /السبب|وصلك|كَاتِبٌ/);
+  }
+  await rpc(d, a, 'kt_void_entry', { p_entry: e1, p_pin: PIN }); assert.deepEqual(await sent(), []);
   await d.exec('drop table net.sent');
-  assert.equal((await rpc(d, a, 'kt_create_qatta', { p_id: uuid(), p_name: 'رحلة', p_mode: 'all', p_invites: [{ username: 'mail2' }] })).ok, true);
-  assert.equal((await rpc(d, b, 'kt_state')).qattas.length, 1);
+  assert.equal((await rpc(d, a, 'kt_add_entry', { p_id: uuid(), p_qatta: q1, p_amount: 900, p_payer: a, p_split: [a], p_icon: 'fuel', p_reason: null })).ok, true);
 });
 
-test('لكل نوع عملية نص بريد', async () => {
+test('لكل نوع عملية نص إشعار', async () => {
   const rows = (await db.query(`select distinct e.kind, u = e.actor as mine from katib.events e, unnest(e.audience) u where katib.email_text(e, u) is null`)).rows;
   assert.deepEqual(rows, []);
 });

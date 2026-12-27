@@ -3,7 +3,7 @@ import { L, html } from './util.js';
 // جولة أول دخول: إطار مضيء ينتقل بين الأزرار ونافذة صغيرة تشرح كل زر.
 const STEPS = () => [
   ['.top [data-s=add-person]', L('إضافة الأشخاص', 'Add people'), L('ابدأ من هنا: أضف أصحابك بمعرّفهم لتسجّل معهم.', 'Start here: add friends by their ID.')],
-  ['.top .bell', L('التنبيهات', 'Alerts'), L('كل عملية بينك وبين غيرك تجدها هنا، وتصلك على الإيميل.', 'Every operation appears here and is emailed to you.')],
+  ['.top .bell', L('التنبيهات', 'Alerts'), L('كل عملية بينك وبين غيرك تجدها هنا.', 'Every operation appears here.')],
   ['.sums', L('عليّ ولي', 'I owe, owed to me'), L('مجموع ما عليك للناس، ومجموع ما لك عندهم.', 'What you owe people and what they owe you.')],
   ['.qcard', L('القَطة', 'Qatta'), L('اجمع أصحابك، وكاتب يحسب نصيب كل واحد ومن يحوّل لمن.', 'Group your friends; Katib works out who pays whom.')],
   ['.nav [href="#/bills"]', L('فواتير', 'Bills'), L('أضف فاتورة بأيقونة، وسجّل كل مبلغ تصرفه فيها.', 'Add a bill with an icon and record each amount you spend.')],
