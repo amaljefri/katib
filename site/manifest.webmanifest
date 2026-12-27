@@ -1,4 +1,4 @@
-{ "name": "كاتب", "short_name": "كاتب", "description": "سجّل ديونك وقَطّات أصحابك بموافقة الطرفين", "lang": "ar", "dir": "rtl",
+{ "name": "كاتب | تسجيل الديون بين الأصدقاء", "short_name": "كاتب", "description": "سجّل ديونك وقَطّات أصحابك بموافقة الطرفين", "lang": "ar", "dir": "rtl",
   "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#0E1512", "theme_color": "#0E1512",
   "id": "./",
   "shortcuts": [ { "name": "تسجيل مبلغ", "short_name": "تسجيل", "url": "./#/new", "icons": [ { "src": "assets/icon-192.png", "sizes": "192x192" } ] },

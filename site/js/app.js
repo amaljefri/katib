@@ -380,7 +380,7 @@ function preview() {
 
 // ───────────── الأزرار ─────────────
 async function shareLink() {
-  const url = location.href.split('#')[0], text = L('كاتب: موقع لتسجيل الديون والقَطة بين الأصحاب. سجّل ما لك وما عليك بموافقة الطرفين، وقسّم مصاريفكم المشتركة ويحسب لكم من يحوّل لمن، ويصلكم تنبيه بكل عملية على الإيميل.', 'Katib records debts and shared costs between friends. Both sides approve every debt, group costs are split for you, and each operation is emailed to you.');
+  const url = location.href.split('#')[0], text = L('كاتب: موقع لتسجيل الديون والقَطة بين الأصدقاء. سجّل ما لك وما عليك بموافقة الطرفين، وقسّم مصاريفكم المشتركة ويحسب لكم من يحوّل لمن، ويحفظ لكم سجل كل عملية.', 'Katib records debts and shared costs between friends. Both sides approve every debt, group costs are split for you, and every operation is kept in your log.');
   if (navigator.share) { try { await navigator.share({ title: 'كاتب', text, url }); } catch { /* أغلق نافذة المشاركة */ } }
   else await copy(text + ' ' + url, L('نُسخ الرابط', 'Link copied'));
 }
