@@ -48,7 +48,7 @@ const logo = html`<img class="logo" src="assets/logo-green.png" width="150" heig
 export const land = () => html`<main class="gate land" data-act="skip-verse">${logo}
   <p class="verse" lang="ar" dir="rtl"><span class="w">﴿</span> ${VERSE.map((w) => html`<span class="w ${w[0] === '*' ? 'hl' : ''}">${w.replace('*', '')}</span> `)}<span class="w">﴾</span></p>
   <p class="mut fade">${L('سورة البقرة، الآية ٢٨٢', 'Surat Al-Baqarah, 2:282')}</p>
-  <button class="btn fade" data-act="start">${L('ابدأ', 'Start')}</button></main>`;
+  <button class="btn fade" data-act="start">${L('ابدأ', 'Start')}</button><a class="mut small fade" href="about.html">${L('ما هو كاتب؟', 'What is Katib?')}</a></main>`;
 const gate = (form, body) => html`<main class="gate">${logo}<form data-form="${form}" novalidate>${body}</form></main>`;
 const bio = () => (window.PublicKeyCredential ? html`<button type="button" class="btn ghost" data-act="passkey-login">${icon('lock')} ${L('الدخول بالبصمة أو الوجه', 'Use fingerprint or face')}</button>` : '');
 export const login = () => gate('login', html`<h1>${L('تسجيل الدخول', 'Sign in')}</h1>
