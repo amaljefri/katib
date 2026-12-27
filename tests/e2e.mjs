@@ -51,7 +51,7 @@ await a.click('.nav .mid'); await shot(a, '07-add'); assert.ok(await a.isChecked
 await a.click('text=إرسال الطلب'); await a.waitForSelector('dialog', { state: 'hidden' });
 await reload(s); await s.click('.wait >> text=الرد'); await s.fill('dialog #pin', '1111'); await s.click('text=قبول وتسجيل الدين'); await s.waitForSelector('dialog .err:has-text("غير صحيح")'); await shot(s, '09-wrong-pin'); await pinOk(s, 'قبول وتسجيل الدين');
 assert.match(await s.textContent('.sums'), /300\.50/);
-await a.click('.nav >> text=السداد'); await reload(a); await a.click('.list >> text=سداد'); await a.fill('#amount', '100'); await shot(a, '10-repay'); await a.click('dialog .bank'); await pinOk(a, 'تسجيل السداد');
+await a.click('.nav >> text=السداد'); await reload(a); await a.click('.list >> text=سداد'); await a.fill('#amount', '100'); await shot(a, '10-repay'); await a.click('dialog .bank'); await pinOk(a, 'إرسال طلب السداد');
 assert.equal(await a.evaluate(() => navigator.clipboard.readText()), 'SA4420000001234567891234');
 await reload(s); await s.click('.wait >> text=تأكيد'); await pinOk(s, 'نعم، استلمته'); assert.match(await s.textContent('.sums'), /200\.50/);
 // مطالبة مبلغ: تُسجَّل على سارة بعد موافقتها
@@ -118,7 +118,9 @@ await a.click('.nav >> text=حسابي'); await reload(a); await a.click('.tabs 
 await s.goto(URL_ + '#/people'); await s.waitForTimeout(400); await s.click('.list .row:has-text("أحمد")'); await shot(s, '27-person'); await s.click('[data-act=trust]'); await s.waitForSelector('dialog >> text=دون أن تُطلب موافقتك'); await shot(s, '27-trust');
 await s.click('dialog button:text-is("إلغاء")'); await s.waitForSelector('[data-act=trust][aria-checked=false]'); await s.click('[data-act=trust]'); await s.click('dialog button:text-is("موافق")'); await s.waitForSelector('[data-act=trust][aria-checked=true]'); await shot(s, '27-trust-on');
 await a.click('.nav .mid'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#amount', '9'); await a.click('text=إرسال المطالبة'); await a.waitForSelector('#toast >> text=سُجّل الدين مباشرة');
-await s.click('[data-act=trust]'); await s.waitForSelector('[data-act=trust][aria-checked=false]'); assert.equal(await s.locator('dialog .line >> text=9').count() > 0, true); await s.goBack(); await s.waitForSelector('dialog', { state: 'hidden' }); await s.goto(URL_ + '#/home'); await s.waitForSelector('.sums'); assert.equal(await s.locator('.wait').count(), 0);
+// تم السداد من صاحب المبلغ: يُخصم فوراً دون انتظار سارة
+await a.goto(URL_ + '#/home'); await a.click('[role=tab][data-v=owed]'); await a.click('.list .row:has-text("9")'); await shot(a, '28-debt'); await a.click('dialog button:text-is("تم السداد")'); await a.fill('#amount', '4'); await shot(a, '28-received'); await pinOk(a, 'تم السداد'); await a.waitForSelector('#toast >> text=سُجّل السداد'); await a.waitForSelector('.list .row:has-text("5")'); await shot(a, '28-after');
+await s.click('[data-act=trust]'); await s.waitForSelector('[data-act=trust][aria-checked=false]'); assert.equal(await s.locator('dialog .line >> text=5').count() > 0, true); await s.goBack(); await s.waitForSelector('dialog', { state: 'hidden' }); await s.goto(URL_ + '#/home'); await s.waitForSelector('.sums'); assert.equal(await s.locator('.wait').count(), 0);
 // إشعارات الجوال: اشتراك وهمي من المتصفح، ثم رسالة حقيقية لعامل الخدمة
 await db.exec(`update katib.push_key set public_key = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8'`); await reload(s);
 await s.context().grantPermissions(['notifications', 'clipboard-read', 'clipboard-write']);

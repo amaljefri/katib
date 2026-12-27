@@ -216,6 +216,7 @@ const FORMS = {
   },
   async respond(f, v) { await commit('respond_debt', { p_debt: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('سُجّل الدين', 'Debt recorded') : L('رفضت الطلب', 'Request rejected')); },
   async repay(f) { await commit('pay_debt', { p_id: S.reqId, p_debt: S.arg, p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل السداد بانتظار التأكيد', 'Recorded, awaiting confirmation')); },
+  async received(f) { await commit('receive_payment', { p_id: S.reqId, p_debt: S.arg, p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل السداد', 'Repayment recorded')); },
   async confirm(f, v) { await commit('respond_payment', { p_payment: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('تأكد السداد', 'Repayment confirmed') : L('سُجّل أنه لم يصلك', 'Marked as not received')); },
   async 'confirm-settle'(f, v) { await commit('respond_settlement', { p_id: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('تأكد التحويل', 'Transfer confirmed') : L('سُجّل أنه لم يصلك', 'Marked as not received')); },
   async extend(f) { await commit('extend_debt', { p_debt: S.arg, p_days: daysOf(f), p_pin: pinOf(f) }, L('مُدّدت المهلة', 'Term extended')); },

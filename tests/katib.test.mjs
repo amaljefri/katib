@@ -328,6 +328,26 @@ test('الثقة: تُسقط موافقة من منحها فقط، وللمضا�
   await fails(as(db, m, 'select * from katib.trust'), 'permission denied');
 });
 
+test('تم السداد: صاحب المبلغ وحده يسجّله، ولا يتجاوز المتبقي ولا ما ينتظر التأكيد', async () => {
+  const m = await newUser(db, 'paid1', 'ماجد', 'السالم'), n = await newUser(db, 'paid2', 'لمى', 'الفهد'), d = uuid();
+  await call(m, 'kt_invite_person', { p_username: 'paid2' }); await call(n, 'kt_invite_person', { p_username: 'paid1' });
+  await call(m, 'kt_claim_debt', { p_id: d, p_debtor: n, p_amount: 1000, p_days: 7 });
+  const get = (u, p_amount, o = {}) => call(u, 'kt_receive_payment', { p_id: uuid(), p_debt: d, p_amount, p_pin: PIN, ...o });
+  const st = async () => (await call(n, 'kt_state')).debts.find((y) => y.id === d);
+  await fails(get(m, 100), 'not_found'); // لم يوافق المدين بعد
+  await call(n, 'kt_respond_debt', { p_debt: d, p_accept: true, p_pin: PIN });
+  await fails(get(n, 100), 'not_found'); await fails(get(x, 100), 'not_found');
+  for (const bad of [0, -5, 1001, null]) await fails(get(m, bad), 'invalid_amount');
+  assert.equal((await get(m, 100, { p_pin: '0000' })).error, 'wrong_pin'); assert.equal((await st()).paid, 0);
+  const same = uuid(); await get(m, 300, { p_id: same }); await get(m, 300, { p_id: same }); // ضغطة مكررة
+  assert.deepEqual([(await st()).paid, (await st()).status], [300, 'active']);
+  const p = uuid(); await call(n, 'kt_pay_debt', { p_id: p, p_debt: d, p_amount: 200, p_pin: PIN });
+  await fails(get(m, 700), 'invalid_amount'); await get(m, 500);
+  await call(m, 'kt_respond_payment', { p_payment: p, p_accept: true, p_pin: PIN });
+  assert.deepEqual([(await st()).paid, (await st()).status], [1000, 'settled']);
+  await fails(get(m, 1), 'not_found');
+});
+
 test('الإشعارات: للطرف الآخر فقط، ولأجهزة خدمات معروفة، ولا يقرأ المفتاح أحد', async () => {
   const d = await makeDb(), m = await newUser(d, 'push1', 'علي', 'السالم'), n = await newUser(d, 'push2', 'هند', 'الفهد');
   await d.exec(`create schema net; create table net.sent (url text, headers jsonb, body jsonb);
