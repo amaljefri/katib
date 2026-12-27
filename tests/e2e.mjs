@@ -59,7 +59,7 @@ await a.click('.nav .mid'); await a.click('dialog >> text=تسجيل دين'); a
 await reload(s); await s.waitForSelector('.wait >> text=يطالبك بمبلغ'); await s.click('.wait >> text=الرد'); await shot(s, '09-claim-reply'); await pinOk(s, 'قبول وتسجيل الدين'); assert.equal(await s.textContent('.sums .neg'), '80');
 await a.click('.nav >> text=حسابي'); await reload(a); assert.equal(await a.textContent('.sums .pos'), '80');
 // قطة
-await a.goto(URL_ + '#/qattas'); await a.click('text=قَطة جديدة'); await a.fill('#name', 'رحلة'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#others', 'khalid'); await a.click('dialog .chip:has-text("أشخاص أحددهم")'); await shot(a, '11-new-qatta'); await a.click('text=إنشاء القَطة');
+await a.goto(URL_ + '#/home'); await a.waitForSelector('.sums'); await a.waitForTimeout(400); const lastPanel = () => a.locator('main > section').last().getAttribute('class'); assert.match(await lastPanel(), /qcard/); if (OUT) await a.screenshot({ path: `${OUT}/34-noqatta.png` }); await a.goto(URL_ + '#/qattas'); await a.click('text=قَطة جديدة'); await a.fill('#name', 'رحلة'); await a.click('dialog .chip:has-text("سارة")'); await a.fill('#others', 'khalid'); await a.click('dialog .chip:has-text("أشخاص أحددهم")'); await shot(a, '11-new-qatta'); await a.click('text=إنشاء القَطة');
 await a.waitForSelector('.hero'); assert.match(a.url(), /#\/qatta\//);
 for (const p of [s, k]) { await reload(p); await p.click('.wait .btn:text-is("قبول")'); await p.waitForSelector('.hero'); assert.equal(await p.locator('.btn:has-text("تسجيلة")').count(), 0); }
 await reload(a);
@@ -145,7 +145,7 @@ for (const [btn, sum] of [['تنزيل السجل فقط', '218.50'], ['تنزي
 assert.equal(await a.locator('main .list li').count(), 2);
 // لوحة الفواتير في حسابي، ثم تخصيص الأزرار واللوحات وحفظها مع الحساب
 await a.goto(URL_ + '#/bills'); await a.click('.row:has-text("قهوة")'); await a.fill('#amount', '25'); await a.click('text=إضافة المبلغ'); await a.waitForSelector('dialog .sumline >> text=25'); await a.goBack(); await a.waitForSelector('dialog', { state: 'hidden' });
-await a.click('.nav >> text=حسابي'); await a.waitForSelector('.pbills .billsum bdi:text-is("25")'); await a.waitForSelector('.pbills .row:has-text("قهوة")'); if (OUT) { await a.waitForTimeout(500); await a.screenshot({ path: `${OUT}/33-home.png`, fullPage: true }); }
+await a.click('.nav >> text=حسابي'); await a.waitForSelector('.pbills .billsum bdi:text-is("25")'); assert.doesNotMatch(await lastPanel(), /qcard/); await a.waitForSelector('.pbills .row:has-text("قهوة")'); if (OUT) { await a.waitForTimeout(500); await a.screenshot({ path: `${OUT}/33-home.png`, fullPage: true }); }
 await a.click('.nav >> text=المزيد'); await a.click('text=تخصيص الواجهة'); await a.waitForSelector('.arrange'); await a.waitForTimeout(400); await shot(a, '33-layout');
 const nav = () => a.locator('.nav span').allTextContents(); assert.deepEqual(await nav(), ['حسابي', 'فواتير', 'تسجيل', 'المخزن', 'المزيد']);
 await a.click('[data-k=nav][data-v=store][data-do=up]'); await a.click('[data-k=nav][data-v=bills][data-do=off]'); await a.click('[data-k=nav][data-v=qattas][data-do=on]'); await a.click('[data-k=nav][data-v=pay][data-do=on]'); await a.click('[data-k=home][data-v=bills][data-do=up]'); await a.click('[data-k=home][data-v=qatta][data-do=off]'); await a.click('[data-k=home][data-v=store][data-do=on]');

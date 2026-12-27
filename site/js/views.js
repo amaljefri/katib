@@ -132,10 +132,11 @@ const debtRow = (d) => html`<li><button class="row" data-act="sheet" data-s="deb
   <small>${d.status === 'pending' ? html`<span class="gold">${d.sent ? L('بانتظار موافقته', 'Waiting for approval') : L('بانتظار ردك', 'Waiting for you')}</span>` : due(d)}${d.note ? ` · ${d.note}` : ''}</small>
   ${waitSum(d) ? html`<small class="gold">${num(waitSum(d))} ${cur()} ${L('بانتظار التأكيد', 'awaiting confirmation')}</small>` : ''}
   ${d.paid ? html`<span class="bar"><i style="width:${Math.round(d.paid / d.amount * 100)}%"></i></span>` : ''}</div>${money(rem(d))}</button></li>`;
+const liveQattas = () => openQattas().filter((q) => !q.closed || q.net);
 const panels = {
   sums: () => html`<div class="two sums"><button class="card" data-act="tab" data-v="owe"><small>${L('عليّ', 'I owe')}</small><strong class="${sum(true) ? 'neg' : ''}">${num(sum(true))}</strong></button>
     <button class="card" data-act="tab" data-v="owed"><small>${L('لي', 'Owed to me')}</small><strong class="${sum(false) ? 'pos' : ''}">${num(sum(false))}</strong></button></div>`,
-  qatta: () => { const qs = openQattas().filter((q) => !q.closed || q.net); return html`<section class="card qcard"><div class="head"><h2>${icon('qatta')} ${L('القَطة', 'Qatta')}</h2>${qs.length ? html`<span>${L('رصيدي', 'My balance')} ${signed(qnet())}</span>` : ''}</div>
+  qatta: () => { const qs = liveQattas(); return html`<section class="card qcard"><div class="head"><h2>${icon('qatta')} ${L('القَطة', 'Qatta')}</h2>${qs.length ? html`<span>${L('رصيدي', 'My balance')} ${signed(qnet())}</span>` : ''}</div>
     ${qs.length ? html`<ul class="list">${qs.slice(0, 3).map(qattaRow)}</ul><div class="acts"><a class="btn mini ghost" href="#/qattas">${L('كل القَطّات', 'All qattas')}</a><button class="btn mini" data-act="sheet" data-s="new-qatta">${L('قَطة جديدة', 'New qatta')}</button></div>`
       : html`<p class="mut">${L('اجمع أصحابك في قَطة، وسجّل من دفع، وكاتب يحسب نصيب كل واحد.', 'Bring friends together, record who paid, and Katib works out each share.')}</p><button class="btn" data-act="sheet" data-s="new-qatta">${L('إنشاء قَطة', 'Create a qatta')}</button>`}</section>`; },
   bills: () => { const bs = S.bills || [], top = [...bs].filter((b) => b.total).sort((a, b) => b.total - a.total).slice(0, 3); return html`<section class="card pbills"><div class="head"><h2>${icon('receipt')} ${L('فواتير', 'Bills')}</h2><strong class="billsum">${S.bills ? money(billSum(bs)) : '…'}</strong></div>
@@ -146,7 +147,8 @@ const panels = {
     ${items.length ? html`<ul class="list">${items.map(debtRow)}</ul>` : empty(S.tab === 'owe' ? L('لا ديون عليك.', 'You owe nothing.') : L('لا أحد مدين لك.', 'Nobody owes you.'))}</section>`; },
 };
 function home() {
-  const ids = layout().home;
+  let ids = layout().home;
+  if (ids.includes('qatta') && !liveQattas().length) ids = [...ids.filter((k) => k !== 'qatta'), 'qatta']; // بلا قَطة حالية تنزل لوحتها إلى الآخر
   return html`${inbox()}${ids.length ? ids.map((k) => panels[k]()) : html`<section class="card">${empty(L('لا توجد لوحات في هذه الصفحة.', 'There are no panels on this page.'))}<a class="btn ghost" href="#/layout">${L('تخصيص الواجهة', 'Customize')}</a></section>`}`;
 }
 

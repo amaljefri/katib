@@ -33,6 +33,7 @@ function place() {
 function step() {
   const [, t, text] = steps[i], tip = el.children[1];
   tip.innerHTML = String(html`<i class="arrow"></i><h2 id="tour-t">${t}</h2><p id="tour-d">${text}</p><div class="head"><small class="mut">${i + 1} ${L('من', 'of')} ${steps.length}</small><span>${i < steps.length - 1 ? html`<button class="btn text mini" data-tour="skip">${L('تخطي', 'Skip')}</button>` : ''}<button class="btn mini" data-tour="ok">${L('حسناً', 'OK')}</button></span></div>`);
+  const target = app.querySelector(steps[i][0]); if (target.closest('main')) target.scrollIntoView({ block: 'center' }); else scrollTo(0, 0);
   place();
   tip.querySelector('[data-tour=ok]').focus({ preventScroll: true });
 }
