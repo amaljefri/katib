@@ -348,6 +348,22 @@ test('تم السداد: صاحب المبلغ وحده يسجّله، ولا ي
   await fails(get(m, 1), 'not_found');
 });
 
+test('المخزن: الكمية بالحبات، ولا تنزل تحت الصفر، وكل مستخدم يرى منتجاته فقط', async () => {
+  const m = await newUser(db, 'store1', 'سعد', 'السالم'), n = await newUser(db, 'store2', 'نوف', 'الفهد'), id = uuid();
+  const item = { p_id: id, p_name: ' ماء  7.5 ', p_box: 10, p_qty: 50, p_weight: 330.5, p_unit: 'ml' };
+  await call(m, 'kt_save_product', item);
+  let l = (await call(m, 'kt_save_product', item)).items; assert.deepEqual(l, [{ id, name: 'ماء 7.5', box: 10, qty: 50, weight: 330.5, unit: 'ml' }]);
+  l = (await call(m, 'kt_move_product', { p_id: id, p_by: -1 })).items; assert.equal(l[0].qty, 49);
+  await fails(call(m, 'kt_move_product', { p_id: id, p_by: -50 }), 'not_enough');
+  assert.deepEqual(await call(n, 'kt_store'), { items: [], past: [] });
+  for (const [fn, a] of [['kt_move_product', { p_id: id, p_by: 1 }], ['kt_remove_product', { p_id: id }], ['kt_save_product', { ...item, p_name: 'سرقة' }]]) await fails(call(n, fn, a), 'not_found');
+  const bad = (o) => call(m, 'kt_save_product', { ...item, p_id: uuid(), ...o });
+  await fails(bad({ p_name: ' ' }), 'invalid_name'); await fails(bad({ p_qty: -1 }), 'invalid_quantity'); await fails(bad({ p_box: 1 }), 'invalid_quantity'); await fails(bad({ p_weight: 0 }), 'invalid_weight'); await fails(bad({ p_unit: 'x'.repeat(13) }), 'text_too_long');
+  l = (await call(m, 'kt_save_product', { ...item, p_box: null, p_unit: null })).items; assert.deepEqual([l[0].box, l[0].weight, l[0].unit], [null, null, null]);
+  assert.deepEqual(await call(m, 'kt_remove_product', { p_id: id }), { items: [], past: [{ name: 'ماء 7.5', box: null, weight: null, unit: null }] }); await fails(call(m, 'kt_move_product', { p_id: id, p_by: 1 }), 'not_found');
+  await fails(as(db, m, 'select * from katib.products'), 'permission denied');
+});
+
 test('الإشعارات: للطرف الآخر فقط، ولأجهزة خدمات معروفة، ولا يقرأ المفتاح أحد', async () => {
   const d = await makeDb(), m = await newUser(d, 'push1', 'علي', 'السالم'), n = await newUser(d, 'push2', 'هند', 'الفهد');
   await d.exec(`create schema net; create table net.sent (url text, headers jsonb, body jsonb);

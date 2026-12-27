@@ -24,10 +24,10 @@ async function user(username, first, last, bank) {
   if (first !== 'خالد') { await p.fill('#password', 'Secret-' + username); await p.fill('#password2', 'Secret-' + username); }
   await p.click('.btn:text-is("متابعة")'); await p.fill('#pin', '2580'); await p.fill('#pin2', '2580'); await p.click('.btn:text-is("متابعة")');
   await p.waitForSelector('.nav');
-  // جولة أول دخول: سبع خطوات، ثم لا تعود
+  // جولة أول دخول: ثماني خطوات، ثم لا تعود
   await p.waitForSelector('#tour .tip');
   if (first === 'خالد') await p.click('#tour >> text=تخطي');
-  else for (let n = 1; n <= 7; n++) { await p.waitForSelector(`#tour >> text="${n} من 7"`); if (first === 'أحمد' && [1, 4, 7].includes(n)) await shot(p, '03-tour-' + n);
+  else for (let n = 1; n <= 8; n++) { await p.waitForSelector(`#tour >> text="${n} من 8"`); if (first === 'أحمد' && [1, 4, 7, 8].includes(n)) await shot(p, '03-tour-' + n);
     const box = await p.locator('.tip').boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= 390); await p.click('#tour >> text="حسناً"'); }
   await p.waitForSelector('#tour', { state: 'detached' });
   assert.ok(!p.url().includes('code='), p.url());
@@ -121,6 +121,17 @@ await a.click('.nav .mid'); await a.click('dialog .chip:has-text("سارة")'); 
 // تم السداد من صاحب المبلغ: يُخصم فوراً دون انتظار سارة
 await a.goto(URL_ + '#/home'); await a.click('[role=tab][data-v=owed]'); await a.click('.list .row:has-text("9")'); await shot(a, '28-debt'); await a.click('dialog button:text-is("تم السداد")'); await a.fill('#amount', '4'); await shot(a, '28-received'); await pinOk(a, 'تم السداد'); await a.waitForSelector('#toast >> text=سُجّل السداد'); await a.waitForSelector('.list .row:has-text("5")'); await shot(a, '28-after');
 await s.click('[data-act=trust]'); await s.waitForSelector('[data-act=trust][aria-checked=false]'); assert.equal(await s.locator('dialog .line >> text=5').count() > 0, true); await s.goBack(); await s.waitForSelector('dialog', { state: 'hidden' }); await s.goto(URL_ + '#/home'); await s.waitForSelector('.sums'); assert.equal(await s.locator('.wait').count(), 0);
+// المخزن: 5 صناديق × 10، سحب حبة يفتح صندوقاً
+await a.goto(URL_ + '#/home'); await a.click('.nav >> text=المخزن'); await a.waitForSelector('text=لا توجد منتجات بعد'); await a.click('text=إضافة منتج'); await a.fill('#name', 'ماء'); await a.click('dialog .chip:has-text("صندوق")'); await a.fill('#boxes', '٥'); await a.fill('#per', '10'); await a.click('dialog .chip:has-text("ml")'); await a.fill('#weight', '330'); await shot(a, '29-new');
+await a.click('dialog button:text-is("إضافة")'); const qty = (t) => a.waitForSelector(`.prod .qty:text-is("${t}")`); await qty('5 صناديق × 10'); await a.waitForSelector('dialog', { state: 'hidden' });
+await a.click('.prod [data-by="-1"]'); await qty('4 صناديق × 10 و 9 حبات'); for (let i = 0; i < 4; i++) await a.click('.prod [data-by="-1"]'); await qty('4 صناديق × 10 و 5 حبات');
+await a.waitForTimeout(500); await a.reload(); await a.click('.land'); await a.click('text=ابدأ'); await a.fill('#pin', '2580'); await qty('4 صناديق × 10 و 5 حبات');
+await a.click('text=إضافة منتج'); await a.fill('#name', 'أرز بسمتي'); await a.fill('#qty', '12'); await a.click('dialog .chip:has-text("مخصص")'); await a.fill('#custom', 'كيس'); await a.click('dialog button:text-is("إضافة")'); await qty('12 حبة'); await a.waitForSelector('dialog', { state: 'hidden' }); await a.waitForTimeout(300); await shot(a, '29-store');
+await a.click('.prod .row:has-text("ماء")'); await a.click('dialog .seg label:has-text("صندوق")'); await a.fill('#count', '2'); await shot(a, '29-product'); await a.click('dialog button:has-text("سحب")'); await a.waitForSelector('dialog >> text=2 صندوق × 10 و 5 حبات'); await a.fill('#count', '99'); await a.click('dialog button:has-text("سحب")'); await a.waitForSelector('dialog >> text=الكمية الموجودة أقل');
+await a.click('text=حذف المنتج'); await a.click('dialog button:text-is("حذف")'); await a.waitForSelector('dialog', { state: 'hidden' }); assert.equal(await a.locator('.prod').count(), 1);
+// منتجات سابقة: الموجود تُزاد كميته، والمحذوف يعود بتفاصيله
+await a.click('text=إضافة منتج'); await shot(a, '29-known'); await a.fill('#name', 'ما'); assert.equal(await a.locator('.known button:visible').count(), 1); await a.click('.known button:has-text("ماء")'); assert.deepEqual([await a.inputValue('#per'), await a.inputValue('#weight')], ['10', '330']); await a.fill('#boxes', '3'); await shot(a, '29-filled'); await a.click('dialog button:text-is("إضافة")'); await qty('3 صناديق × 10'); await a.waitForSelector('dialog', { state: 'hidden' });
+await a.click('text=إضافة منتج'); await a.click('.known button:has-text("أرز")'); assert.equal(await a.inputValue('#custom'), 'كيس'); await a.fill('#qty', '3'); await a.click('dialog button:text-is("إضافة")'); await qty('15 حبة'); assert.equal(await a.locator('.prod').count(), 2); await a.waitForSelector('dialog', { state: 'hidden' });
 // إشعارات الجوال: اشتراك وهمي من المتصفح، ثم رسالة حقيقية لعامل الخدمة
 await db.exec(`update katib.push_key set public_key = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8'`); await reload(s);
 await s.context().grantPermissions(['notifications', 'clipboard-read', 'clipboard-write']);
@@ -150,7 +161,7 @@ await signOut(s); await login(s, 'sara', 'Newpass-123'); await s.waitForSelector
 await a.setViewportSize({ width: 320, height: 640 });
 for (const lang of ['ar', 'en']) {
   await a.goto(URL_ + '#/more'); await a.click(`.chip-btn[data-v=${lang}]`);
-  for (const h of ['home', 'pay', 'qattas', 'log', 'more', 'people', 'statement', 'account', 'widgets']) { await a.goto(URL_ + '#/' + h); await a.waitForTimeout(350); const w = await a.evaluate(() => document.documentElement.scrollWidth); assert.ok(w <= 320, `${h} ${lang}: ${w}`); if (lang === 'en' && h === 'home') await shot(a, '19-en-small'); }
+  for (const h of ['home', 'pay', 'qattas', 'log', 'more', 'people', 'statement', 'account', 'widgets', 'store']) { await a.goto(URL_ + '#/' + h); await a.waitForTimeout(350); const w = await a.evaluate(() => document.documentElement.scrollWidth); assert.ok(w <= 320, `${h} ${lang}: ${w}`); if (lang === 'en' && h === 'home') await shot(a, '19-en-small'); }
   await a.goto(URL_ + '#/qattas'); await a.click('.list a.row'); await a.waitForSelector('.hero'); assert.ok(await a.evaluate(() => document.documentElement.scrollWidth) <= 320); await shot(a, '20-small-' + lang);
 }
 assert.deepEqual(errors, []);

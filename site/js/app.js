@@ -13,7 +13,7 @@ V.bind(S);
 setLang(getLang());
 
 // ───────────── العرض والانتقال ─────────────
-const DEPTH = { home: 0, pay: 1, qattas: 2, more: 3, log: 5, qatta: 6, people: 6, statement: 6, account: 6, widgets: 6 };
+const DEPTH = { home: 0, pay: 1, qattas: 2, store: 2.5, more: 3, log: 5, qatta: 6, people: 6, statement: 6, account: 6, widgets: 6 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let shown = '';
 const markup = () => String(S.stage === 'in' ? V.page() : V[S.stage]());
@@ -57,11 +57,35 @@ async function route() {
 }
 async function loadPage() {
   if (S.route.name === 'qatta') return loadQatta();
+  if (S.route.name === 'store') return loadStore();
   if (S.route.name === 'more') { S.push = await pushState(); return paint(true); }
   if (S.route.name !== 'widgets') return;
   S.link = null;
   try { S.widget = await rpc('widget_state'); } catch (e) { S.fail = e.message; }
   paint(true);
+}
+const stocked = (r) => { S.store = r.items; S.past = r.past; };
+async function loadStore() {
+  try { const r = await rpc('store'); if (!moving) stocked(r); } catch (e) { if (!S.store) S.fail = e.message; else toast(e.message); }
+  paint(true);
+}
+// أزرار + و − في القائمة: تتغير الكمية على الشاشة فوراً، وتُرسل الضغطات المتتابعة مجموعة.
+const moves = new Map();
+let moving = false;
+function take(id, by) {
+  const p = S.store.find((x) => x.id === id);
+  if (!p || p.qty + by < 0) return;
+  p.qty += by; moves.set(id, (moves.get(id) || 0) + by); paint(true);
+  if (!moving) sendMoves();
+}
+async function sendMoves() {
+  moving = true;
+  try {
+    let list;
+    while (moves.size) { const [id, by] = moves.entries().next().value; moves.delete(id); if (by) list = await rpc('move_product', { p_id: id, p_by: by }); }
+    if (list && S.store) stocked(list);
+    moving = false; paint(true);
+  } catch (e) { moves.clear(); moving = false; problem(e); if (S.st) await loadStore(); }
 }
 function markRead() {
   const last = S.st.events[0]?.id || 0;
@@ -171,12 +195,13 @@ async function start() {
     else { await stage('login'); if (failed) toast(L('لم يكتمل الدخول. حاول مرة أخرى.', 'Sign-in did not finish. Try again.')); }
   } catch (e) { if (e.code === 'no_session') return stage('login'); S.fail = e.message; stage('failed'); }
 }
-async function leave(keepPush) { if (keepPush !== true) await pushOff().catch(() => {}); await signOut(); S.st = S.q = S.widget = S.link = null; history.replaceState(null, '', '#/home'); stage('login'); }
+async function leave(keepPush) { if (keepPush !== true) await pushOff().catch(() => {}); await signOut(); S.st = S.q = S.widget = S.link = S.store = null; history.replaceState(null, '', '#/home'); stage('login'); }
 
 // ───────────── النماذج ─────────────
 const amountOf = (f) => { const a = parseAmount(f.get('amount')); need(a, 'أدخل مبلغاً صحيحاً.', 'Enter a valid amount.'); return a; };
 const pinOf = (f, k = 'pin') => { const p = digits(f.get(k)); need(/^\d{4}$/.test(p), 'أدخل رقمك السري المكوّن من 4 أرقام.', 'Enter your 4-digit PIN.'); return p; };
 const daysOf = (f) => { if (f.get('days') === '0') return null; const d = f.get('days') === 'c' ? digits(f.get('cdays')) : f.get('days'); need(/^\d{1,4}$/.test(d) && +d > 0, 'أدخل عدد الأيام.', 'Enter the number of days.'); return +d; };
+const countOf = (v, min = 0) => { const n = digits(v).trim(); need(/^\d{1,7}$/.test(n) && +n >= min, 'أدخل عدداً صحيحاً.', 'Enter a whole number.'); return +n; };
 const idOf = (v) => { const u = String(v || '').trim().toLowerCase(); need(u, 'اكتب المعرّف.', 'Enter the ID.'); return u; };
 const invitesOf = (f) => [...new Set([...f.getAll('users'), ...String(f.get('others') || '').toLowerCase().split(/\s+/).filter(Boolean)])].map((username) => ({ username }));
 const profileArgs = (f) => ({ p_first: f.get('first'), p_last: f.get('last'), p_username: f.get('username'), p_bank_account: digits(f.get('bank_account')), p_bank_name: f.get('bank_name') });
@@ -214,6 +239,20 @@ const FORMS = {
     S.tab = claim ? 'owed' : 'owe';
     await commit(claim ? 'claim_debt' : 'request_debt', args, () => (S.st.debts.find((d) => d.id === args.p_id)?.status === 'active' ? L('سُجّل الدين مباشرة', 'Debt recorded') : claim ? L('أُرسلت المطالبة بانتظار موافقته', 'Claim sent') : L('أُرسل الطلب بانتظار الرد', 'Request sent')));
   },
+  async product(f) {
+    need(f.get('name').trim(), 'اكتب اسم المنتج.', 'Enter the product name.');
+    const box = f.get('kind') === 'box' ? countOf(f.get('per')) : null, u = f.get('unit'), unit = u === 'c' ? f.get('custom').trim() : u;
+    need(box === null || box > 1, 'الصندوق فيه حبتان على الأقل.', 'A box holds at least 2 pieces.'); need(u !== 'c' || unit, 'اكتب نوع الوزن.', 'Enter the unit name.');
+    const w = digits(f.get('weight')).replace(/[٫,]/g, '.').trim(); need(!unit || !w || (/^\d{0,8}(\.\d{1,3})?$/.test(w) && +w > 0), 'أدخل وزناً صحيحاً.', 'Enter a valid weight.');
+    const qty = box ? countOf(f.get('boxes')) * box + countOf(f.get('loose') || 0) : countOf(f.get('qty'));
+    const item = { name: f.get('name').trim().replace(/\s+/g, ' '), box, weight: unit && w ? +w : null, unit: unit || null };
+    // المنتج نفسه موجود: تُزاد كميته بدل تكراره.
+    const same = !S.arg && S.store.find((p) => V.sameProduct(p, item));
+    if (same) { need(qty, 'أدخل عدداً صحيحاً.', 'Enter a whole number.'); stocked(await rpc('move_product', { p_id: same.id, p_by: qty })); closeSheet(); paint(true); return toast(L('أُضيفت الكمية إلى ', 'Added to ') + same.name); }
+    stocked(await rpc('save_product', { p_id: S.arg || S.reqId, p_name: item.name, p_box: box, p_qty: qty, p_weight: item.weight, p_unit: item.unit }));
+    const edit = S.arg; closeSheet(); paint(true); toast(edit ? L('حُفظ المنتج', 'Product saved') : L('أُضيف المنتج', 'Product added'));
+  },
+  async move(f, v) { stocked(await rpc('move_product', { p_id: S.arg, p_by: +v * countOf(f.get('count'), 1) * +f.get('by') })); openSheet('product', S.arg); paint(true); toast(v === '1' ? L('أُضيفت الكمية', 'Quantity added') : L('سُحبت الكمية', 'Quantity removed')); },
   async respond(f, v) { await commit('respond_debt', { p_debt: S.arg, p_accept: v === '1', p_pin: pinOf(f) }, v === '1' ? L('سُجّل الدين', 'Debt recorded') : L('رفضت الطلب', 'Request rejected')); },
   async repay(f) { await commit('pay_debt', { p_id: S.reqId, p_debt: S.arg, p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل السداد بانتظار التأكيد', 'Recorded, awaiting confirmation')); },
   async received(f) { await commit('receive_payment', { p_id: S.reqId, p_debt: S.arg, p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل السداد', 'Repayment recorded')); },
@@ -256,6 +295,11 @@ document.addEventListener('input', (e) => {
     const u = e.target.name === 'pct' && e.target.closest('.pct').dataset.u;
     if (u) { S.fixed = S.fixed.filter((x) => x !== u); if (e.target.value.trim()) S.fixed.push(u); }
     preview();
+  }
+  if (form.dataset.form === 'product' && e.target.name === 'name') {
+    const q = e.target.value.trim().toLowerCase(), box = $('.known', form); if (!box) return;
+    let any = false; for (const b of box.querySelectorAll('button')) { b.hidden = !b.dataset.n.includes(q); any ||= !b.hidden; }
+    box.hidden = !any;
   }
   if (e.target.name === 'to') { form.amount.value = num(+e.target.dataset.amount).replace(/,/g, ''); $('#settle-bank').innerHTML = String(V.bankBox(S.q.members.find((m) => m.user === e.target.value))); }
 });
@@ -323,6 +367,15 @@ const ACTS = {
   async 'widget-link'() { S.link = await rpc('widget_link'); S.widget.links = Math.min(5, S.widget.links + 1); paint(true); },
   'widget-copy': () => copy(iosWidget(S.link, location.origin + location.pathname), L('نُسخ النص', 'Copied')),
   async 'widget-off'() { S.widget = await rpc('widget_off'); S.link = null; paint(true); toast(L('توقفت كل النوافذ', 'All widgets disconnected')); },
+  // اختيار منتج سابق: يعبّئ النموذج كله ما عدا العدد.
+  known(d) {
+    const p = V.knownProducts()[+d.i], f = $('form', dlg), std = ['g', 'kg', 'ml', 'm'].includes(p.unit);
+    f.elements.name.value = p.name; f.elements.kind.value = p.box ? 'box' : 'one'; f.elements.per.value = p.box || '';
+    f.elements.unit.value = !p.unit ? '' : std ? p.unit : 'c'; f.elements.custom.value = p.unit && !std ? p.unit : ''; f.elements.weight.value = p.weight || '';
+    f.elements[p.box ? 'boxes' : 'qty'].focus();
+  },
+  take: (d) => { take(d.id, +d.by); },
+  async 'product-gone'(d) { stocked(await rpc('remove_product', { p_id: d.id })); closeSheet(); paint(true); toast(L('حُذف المنتج', 'Product deleted')); },
   trust: (d) => (S.st.people.find((p) => p.user === d.id)?.trust ? commit('set_trust', { p_person: d.id, p_on: false }, L('أوقفت الثقة', 'Trust is off'), () => openSheet('person', d.id)) : openSheet('trust', d.id)),
   'trust-on': (d) => commit('set_trust', { p_person: d.id, p_on: true }, L('مُنحت الثقة', 'Trust is on'), () => openSheet('person', d.id)),
   tour: () => { go('home'); setTimeout(() => tour(true), 500); },

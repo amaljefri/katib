@@ -94,7 +94,7 @@ function nav() {
   const b = (r, i, t, on = [r]) => html`<a href="#/${r}" class="${on.includes(S.route.name) ? 'on' : ''}" ${on.includes(S.route.name) ? html`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`;
   return html`<nav class="nav" aria-label="${L('التنقل', 'Navigation')}">${b('home', 'user', L('حسابي', 'Account'), ['home', 'log'])}${b('pay', 'repay', L('السداد', 'Repay'))}
     <button class="mid" data-act="sheet" data-s="add"><i>${icon('plus')}</i><span>${L('تسجيل', 'Record')}</span></button>
-    ${b('qattas', 'qatta', L('القَطة', 'Qatta'), ['qattas', 'qatta'])}${b('more', 'more', L('المزيد', 'More'), ['more', 'people', 'statement', 'account', 'widgets'])}</nav>`;
+    ${b('qattas', 'qatta', L('القَطة', 'Qatta'), ['qattas', 'qatta'])}${b('store', 'store', L('المخزن', 'Stock'))}${b('more', 'more', L('المزيد', 'More'), ['more', 'people', 'statement', 'account', 'widgets'])}</nav>`;
 }
 const back = (to, t) => html`<div class="back"><a class="round" href="#/${to}" aria-label="${L('رجوع', 'Back')}">${icon('back', 'flip')}</a><h1>${t}</h1></div>`;
 
@@ -243,7 +243,27 @@ function widgets() {
   ${w.links ? html`<button class="btn bad" data-act="widget-off">${L('إيقاف كل النوافذ المرتبطة', 'Disconnect all widgets')}</button>` : ''}`;
 }
 
-const PAGES = { widgets, home, pay, qattas, qatta, log, more, people, statement, account };
+// ───────────── المخزن ─────────────
+const product = (id) => S.store.find((p) => p.id === id);
+const few = (n) => n % 100 >= 3 && n % 100 <= 10;
+const boxes = (n) => `${n.toLocaleString('en')} ${L(few(n) ? 'صناديق' : 'صندوق', n === 1 ? 'box' : 'boxes')}`;
+const pieces = (n) => `${n.toLocaleString('en')} ${L(few(n) ? 'حبات' : 'حبة', n === 1 ? 'piece' : 'pieces')}`;
+// 49 حبة في صناديق من 10: «4 صناديق × 10 و 9 حبات»
+function stock(p) {
+  if (!p.qty) return html`<span class="neg">${L('نفدت الكمية', 'Out of stock')}</span>`;
+  const b = p.box ? Math.floor(p.qty / p.box) : 0, r = p.qty - b * (p.box || 0);
+  return [b && `${boxes(b)} × ${p.box}`, r && pieces(r)].filter(Boolean).join(L(' و ', ' + '));
+}
+const weightOf = (p) => (p.unit ? html`<bdi>${p.weight ? p.weight + ' ' : ''}${p.unit}</bdi>` : '');
+export const sameProduct = (a, b) => a.name === b.name && a.box === b.box && a.weight === b.weight && a.unit === b.unit;
+export const knownProducts = () => [...S.store, ...S.past.filter((p) => !S.store.some((x) => sameProduct(x, p)))];
+function store() {
+  const add = html`<button class="btn" data-act="sheet" data-s="product-edit">${icon('plus')} ${L('إضافة منتج', 'Add product')}</button>`;
+  return html`<h1>${L('المخزن', 'Stock')}</h1><section class="card">${!S.store ? html`<p class="mut">${S.fail || L('لحظة…', 'One moment…')}</p>` : S.store.length ? html`<ul class="list">${S.store.map((p) => html`<li class="prod"><button class="row" data-act="sheet" data-s="product" data-id="${p.id}"><span class="grow"><b>${p.name}</b>${p.unit ? html` <span class="mut small">${weightOf(p)}</span>` : ''}<small class="qty">${stock(p)}</small></span></button>
+    <button class="round" data-act="take" data-id="${p.id}" data-by="-1" aria-label="${L('سحب حبة من', 'Remove one piece of')} ${p.name}" ${p.qty ? '' : html`disabled`}>${icon('minus')}</button><button class="round" data-act="take" data-id="${p.id}" data-by="1" aria-label="${L('إضافة حبة إلى', 'Add one piece of')} ${p.name}">${icon('plus')}</button></li>`)}</ul>` : empty(L('لا توجد منتجات بعد.', 'No products yet.'))}</section>${S.store ? add : ''}`;
+}
+
+const PAGES = { store, widgets, home, pay, qattas, qatta, log, more, people, statement, account };
 export const isPage = (n) => n in PAGES;
 export const page = () => html`${header()}<main class="page">${PAGES[S.route.name]()}</main>${nav()}`;
 
@@ -287,6 +307,26 @@ export const SHEETS = {
     <div class="stack"><button class="btn" data-act="sheet" data-s="add" data-id="${p.user}">${L('تسجيل مبلغ بيننا', 'Record an amount')}</button><button class="btn ghost" data-act="go" data-v="log/${p.user}">${L('السجل بيننا', 'Our history')}</button>${closeBtn(L('إغلاق', 'Close'))}</div>`; },
   trust: () => { const p = person(S.arg); return html`${title(L('منح الثقة لـ ', 'Trust ') + p.name + L('؟', '?'))}<p class="mut">${L('يستطيع هذا الشخص تسجيل ديون بينكما، عليك أو لك، دون أن تُطلب موافقتك. تُحسب الديون فوراً ويصلك تنبيه بكل واحد منها.', 'This person can record debts between you, in either direction, without asking for your approval. They count right away and you are notified of each one.')}</p><p class="mut">${L('إيقاف الثقة لاحقاً لا يلغي ما سُجّل قبله.', 'Turning trust off later does not undo what was already recorded.')}</p>
     <div class="stack"><button class="btn" data-act="trust-on" data-id="${p.user}">${L('موافق', 'OK')}</button><button class="btn ghost" data-act="sheet" data-s="person" data-id="${p.user}">${L('إلغاء', 'Cancel')}</button></div>`; },
+  product: () => { const p = product(S.arg); return html`${title(p.name)}<p class="sumline stockline">${stock(p)}</p>${p.box ? [line(L('المجموع', 'Total'), pieces(p.qty)), line(L('الصندوق', 'Box'), pieces(p.box))] : ''}${p.unit ? line(L('الوزن', 'Weight'), weightOf(p)) : ''}
+    <form data-form="move" novalidate>${p.box ? seg('by', L('الوحدة', 'Unit'), [['1', L('حبة', 'Piece')], [p.box, L('صندوق', 'Box')]]) : html`<input type="hidden" name="by" value="1">`}<label for="count">${L('العدد', 'Count')}</label><input id="count" name="count" class="big" inputmode="numeric" maxlength="7" autocomplete="off" value="1" required>${err}
+    <div class="acts"><button class="btn" value="1">${icon('plus')} ${L('إضافة', 'Add')}</button><button class="btn ghost" value="-1">${icon('minus')} ${L('سحب', 'Remove')}</button></div></form>
+    <div class="acts"><button class="btn ghost" data-act="sheet" data-s="product-edit" data-id="${p.id}">${L('تعديل المنتج', 'Edit')}</button><button class="btn bad" data-act="sheet" data-s="product-remove" data-id="${p.id}">${L('حذف المنتج', 'Delete')}</button></div>${closeBtn(L('إغلاق', 'Close'))}`; },
+  'product-edit': () => {
+    const p = S.arg ? product(S.arg) : null, kind = p?.box ? 'box' : 'one', known = ['g', 'kg', 'ml', 'm'], u = !p?.unit ? '' : known.includes(p.unit) ? p.unit : 'c';
+    const radio = (name, v, t, on) => html`<label class="chip"><input type="radio" name="${name}" value="${v}" ${on ? html`checked` : ''}><span>${t}</span></label>`;
+    const n = (id, label, v, req) => html`<div><label for="${id}">${label}</label><input id="${id}" name="${id}" inputmode="numeric" maxlength="7" autocomplete="off" value="${v}" ${req ? html`required` : ''}></div>`;
+    return html`${title(p ? L('تعديل المنتج', 'Edit product') : L('إضافة منتج', 'Add product'))}<form data-form="product" novalidate>
+    <label for="name">${L('اسم المنتج', 'Product name')}</label><input id="name" name="name" maxlength="60" autocomplete="off" value="${p?.name}" required>
+    ${!p && knownProducts().length ? html`<div class="known"><p class="mut small">${L('أضفتها من قبل', 'Added before')}</p><div class="chips">${knownProducts().map((k, i) => html`<button type="button" class="chip-btn" data-act="known" data-i="${i}" data-n="${k.name.toLowerCase()}">${k.name}${k.unit ? html` <small>${weightOf(k)}</small>` : ''}${k.box ? html` <small>× ${k.box}</small>` : ''}</button>`)}</div></div>` : ''}
+    <fieldset><legend>${L('نوع المنتج', 'Counted by')}</legend><div class="chips">${radio('kind', 'one', L('حبة', 'Piece'), kind === 'one')}${radio('kind', 'box', L('صندوق', 'Box'), kind === 'box')}</div></fieldset>
+    <div class="if-one">${n('qty', L('عدد الحبات', 'Pieces'), p ? p.qty : '')}</div>
+    <div class="if-box"><div class="two">${n('boxes', L('عدد الصناديق', 'Boxes'), p?.box ? Math.floor(p.qty / p.box) : '')}${n('per', L('كم حبة في الصندوق؟', 'Pieces per box'), p?.box)}</div>${n('loose', L('حبات خارج الصناديق (اختياري)', 'Loose pieces (optional)'), p?.box ? p.qty % p.box || '' : '')}</div>
+    <fieldset><legend>${L('نوع الوزن', 'Weight unit')}</legend><div class="chips">${[['', L('بدون', 'None')], ['g', 'g'], ['kg', 'kg'], ['ml', 'ml'], ['m', 'm'], ['c', L('مخصص', 'Custom')]].map(([v, t]) => radio('unit', v, t, v === u))}</div></fieldset>
+    <div class="if-custom"><label for="custom">${L('اكتب النوع', 'Unit name')}</label><input id="custom" name="custom" maxlength="12" autocomplete="off" value="${u === 'c' ? p.unit : ''}"></div>
+    <div class="if-unit"><label for="weight">${L('وزن الحبة (اختياري)', 'Weight per piece (optional)')}</label><input id="weight" name="weight" inputmode="decimal" maxlength="12" autocomplete="off" value="${p?.weight}"></div>
+    ${err}<button class="btn">${p ? L('حفظ', 'Save') : L('إضافة', 'Add')}</button>${closeBtn()}</form>`;
+  },
+  'product-remove': () => { const p = product(S.arg); return html`${title(L('حذف ', 'Delete ') + p.name + L('؟', '?'), L('يُحذف المنتج وكميته من مخزنك.', 'The product and its quantity are removed from your stock.'))}<div class="stack"><button class="btn bad" data-act="product-gone" data-id="${p.id}">${L('حذف', 'Delete')}</button><button class="btn ghost" data-act="sheet" data-s="product" data-id="${p.id}">${L('إلغاء', 'Cancel')}</button></div>`; },
   'new-qatta': () => html`${title(L('قَطة جديدة', 'New qatta'))}<form data-form="new-qatta" novalidate><label for="name">${L('اسم القَطة', 'Qatta name')}</label><input id="name" name="name" maxlength="30" placeholder="${L('مثل: رحلة', 'e.g. Trip')}" required>${invitees()}<p class="mut small">${L('لا يُحسب على أحد شيء قبل أن يوافق على الدعوة.', 'Nobody is charged anything before accepting.')}</p>${modes('all')}<p class="mut small">${L('الأشخاص المسموح لهم تحددهم من إعدادات القَطة.', 'You choose the allowed people in the qatta settings.')}</p>${err}<button class="btn">${L('إنشاء القَطة', 'Create qatta')}</button>${closeBtn()}</form>`,
   'qatta-settings': () => { const q = S.q, own = isMe(q.owner), mine = q.members.find((m) => isMe(m.user)); return html`${title(L('إعدادات القَطة', 'Qatta settings'))}${own ? html`<form data-form="qatta-settings" novalidate><label for="name">${L('اسم القَطة', 'Qatta name')}</label><input id="name" name="name" maxlength="30" value="${q.name}" required>${modes(q.mode)}
       <div class="recorders">${q.members.filter((m) => !isMe(m.user) && m.status !== 'left').length ? html`<div class="chips">${q.members.filter((m) => !isMe(m.user) && m.status !== 'left').map((m) => html`<label class="chip"><input type="checkbox" name="rec" value="${m.id}" ${m.can_record ? html`checked` : ''}><span>${m.name || m.username}</span></label>`)}</div>` : html`<p class="mut small">${L('أنت وحدك تسجّل حتى تدعو أشخاصاً.', 'Only you can record until you invite people.')}</p>`}</div>${err}<button class="btn">${L('حفظ', 'Save')}</button></form>

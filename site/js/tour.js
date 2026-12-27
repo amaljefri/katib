@@ -8,6 +8,7 @@ const STEPS = () => [
   ['.nav .mid i', L('تسجيل', 'Record'), L('طالب بمبلغ لك، أو سجّل ديناً عليك، أو أضف مصروفاً في القَطة.', 'Claim money, record a debt, or add a shared cost.')],
   ['.nav [href="#/pay"]', L('السداد', 'Repay'), L('سدد ما عليك. يُخصم بعد أن يؤكد صاحبه استلامه.', 'Repay what you owe. It counts once they confirm.')],
   ['.nav [href="#/qattas"]', L('القَطة', 'Qatta'), L('اجمع أصحابك، وكاتب يحسب نصيب كل واحد ومن يحوّل لمن.', 'Group your friends; Katib works out who pays whom.')],
+  ['.nav [href="#/store"]', L('المخزن', 'Stock'), L('أضف منتجاتك بالحبة أو الصندوق، وتابع كم بقي منها.', 'Add products by piece or box and track what is left.')],
   ['.nav [href="#/more"]', L('المزيد', 'More'), L('معرّفك، وحسابك البنكي، وكشف الحساب، والإعدادات.', 'Your ID, bank account, statement and settings.')],
 ];
 let el = null, app, i = 0, steps, done;
