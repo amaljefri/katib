@@ -9,6 +9,7 @@ const STEPS = () => [
   ['.nav [href="#/pay"]', L('السداد', 'Repay'), L('سدد ما عليك. يُخصم بعد أن يؤكد صاحبه استلامه.', 'Repay what you owe. It counts once they confirm.')],
   ['.nav [href="#/qattas"]', L('القَطة', 'Qatta'), L('اجمع أصحابك، وكاتب يحسب نصيب كل واحد ومن يحوّل لمن.', 'Group your friends; Katib works out who pays whom.')],
   ['.nav [href="#/store"]', L('المخزن', 'Stock'), L('أضف منتجاتك بالحبة أو الصندوق، وتابع كم بقي منها.', 'Add products by piece or box and track what is left.')],
+  ['.nav [href="#/bills"]', L('فواتير', 'Bills'), L('أضف فاتورة بأيقونة، وسجّل كل مبلغ تصرفه فيها.', 'Add a bill with an icon and record each amount you spend.')],
   ['.nav [href="#/more"]', L('المزيد', 'More'), L('معرّفك، وحسابك البنكي، وكشف الحساب، والإعدادات.', 'Your ID, bank account, statement and settings.')],
 ];
 let el = null, app, i = 0, steps, done;

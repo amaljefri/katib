@@ -13,7 +13,7 @@ V.bind(S);
 setLang(getLang());
 
 // ───────────── العرض والانتقال ─────────────
-const DEPTH = { home: 0, pay: 1, qattas: 2, store: 2.5, more: 3, log: 5, qatta: 6, people: 6, statement: 6, account: 6, widgets: 6 };
+const DEPTH = { home: 0, pay: 1, qattas: 2, store: 2.3, bills: 2.6, more: 3, log: 5, qatta: 6, people: 6, statement: 6, account: 6, widgets: 6 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let shown = '';
 const markup = () => String(S.stage === 'in' ? V.page() : V[S.stage]());
@@ -57,11 +57,16 @@ async function route() {
 }
 async function loadPage() {
   if (S.route.name === 'qatta') return loadQatta();
+  if (S.route.name === 'bills') return loadBills();
   if (S.route.name === 'store') return loadStore();
   if (S.route.name === 'more') { S.push = await pushState(); return paint(true); }
   if (S.route.name !== 'widgets') return;
   S.link = null;
   try { S.widget = await rpc('widget_state'); } catch (e) { S.fail = e.message; }
+  paint(true);
+}
+async function loadBills() {
+  try { S.bills = await rpc('bills'); } catch (e) { if (!S.bills) S.fail = e.message; else toast(e.message); }
   paint(true);
 }
 const stocked = (r) => { S.store = r.items; S.past = r.past; };
@@ -195,7 +200,7 @@ async function start() {
     else { await stage('login'); if (failed) toast(L('لم يكتمل الدخول. حاول مرة أخرى.', 'Sign-in did not finish. Try again.')); }
   } catch (e) { if (e.code === 'no_session') return stage('login'); S.fail = e.message; stage('failed'); }
 }
-async function leave(keepPush) { if (keepPush !== true) await pushOff().catch(() => {}); await signOut(); S.st = S.q = S.widget = S.link = S.store = null; history.replaceState(null, '', '#/home'); stage('login'); }
+async function leave(keepPush) { if (keepPush !== true) await pushOff().catch(() => {}); await signOut(); S.st = S.q = S.widget = S.link = S.store = S.bills = null; history.replaceState(null, '', '#/home'); stage('login'); }
 
 // ───────────── النماذج ─────────────
 const amountOf = (f) => { const a = parseAmount(f.get('amount')); need(a, 'أدخل مبلغاً صحيحاً.', 'Enter a valid amount.'); return a; };
@@ -239,6 +244,12 @@ const FORMS = {
     S.tab = claim ? 'owed' : 'owe';
     await commit(claim ? 'claim_debt' : 'request_debt', args, () => (S.st.debts.find((d) => d.id === args.p_id)?.status === 'active' ? L('سُجّل الدين مباشرة', 'Debt recorded') : claim ? L('أُرسلت المطالبة بانتظار موافقته', 'Claim sent') : L('أُرسل الطلب بانتظار الرد', 'Request sent')));
   },
+  async bill(f) {
+    need(f.get('name').trim(), 'اكتب الاسم.', 'Enter the name.'); need(f.get('icon'), 'اختر أيقونة.', 'Choose an icon.');
+    const id = S.arg || S.reqId; S.bills = await rpc('save_bill', { p_id: id, p_name: f.get('name'), p_icon: f.get('icon') });
+    openSheet('bill', id); paint(true);
+  },
+  async spend(f) { S.bills = await rpc('add_spend', { p_id: S.reqId, p_bill: S.arg, p_amount: amountOf(f) }); openSheet('bill', S.arg); paint(true); toast(L('أُضيف المبلغ', 'Amount added')); },
   async product(f) {
     need(f.get('name').trim(), 'اكتب اسم المنتج.', 'Enter the product name.');
     const box = f.get('kind') === 'box' ? countOf(f.get('per')) : null, u = f.get('unit'), unit = u === 'c' ? f.get('custom').trim() : u;
@@ -367,6 +378,17 @@ const ACTS = {
   async 'widget-link'() { S.link = await rpc('widget_link'); S.widget.links = Math.min(5, S.widget.links + 1); paint(true); },
   'widget-copy': () => copy(iosWidget(S.link, location.origin + location.pathname), L('نُسخ النص', 'Copied')),
   async 'widget-off'() { S.widget = await rpc('widget_off'); S.link = null; paint(true); toast(L('توقفت كل النوافذ', 'All widgets disconnected')); },
+  async 'spend-gone'(d) { S.bills = await rpc('remove_spend', { p_id: d.id }); openSheet('bill', d.bill); paint(true); toast(L('حُذف المبلغ', 'Amount deleted')); },
+  async 'bill-gone'(d) { S.bills = await rpc('remove_bill', { p_id: d.id }); closeSheet(); paint(true); toast(L('حُذفت الفاتورة', 'Bill deleted')); },
+  // التنزيل أولاً، ثم يُصفَّر ما ظهر في السجل فقط. إن أُغلقت نافذة الحفظ لا يُصفَّر شيء.
+  async 'bills-pdf'(d) {
+    S.bills = await rpc('bills');
+    const list = S.bills.filter((b) => b.total && (!d.id || b.id === d.id));
+    need(list.length, 'لا توجد مصاريف لتنزيلها.', 'There is no spending to download.');
+    if (await downloadReceipt({ name: d.id ? list[0].name : L('فواتير', 'Bills'), bills: list }, S.st.me) === false) return;
+    if (d.reset) S.bills = await rpc('reset_bills', { p_spends: list.flatMap((b) => b.spends.map((s) => s.id)) });
+    closeSheet(); paint(true); toast(d.reset ? L('نُزّل السجل وصُفّر العداد', 'Downloaded and reset') : L('نُزّل السجل', 'Record downloaded'));
+  },
   // اختيار منتج سابق: يعبّئ النموذج كله ما عدا العدد.
   known(d) {
     const p = V.knownProducts()[+d.i], f = $('form', dlg), std = ['g', 'kg', 'ml', 'm'].includes(p.unit);

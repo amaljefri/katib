@@ -104,9 +104,8 @@ form .seg{margin:14px 0 10px}.if-debt,form:has([name=type][value=debt]:checked) 
 .line{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--line)}
 .sumline{font-size:2.1rem;text-align:center;margin:10px 0}
 
-.nav{position:fixed;inset:auto 0 0;z-index:5;display:grid;grid-template-columns:repeat(6,minmax(0,46px)) 68px repeat(6,minmax(0,46px));justify-content:center;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(6px + var(--sb));view-transition-name:nav}
-.nav>*{grid-column:span 2;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--mut);font-size:.82rem;position:relative}
-.nav>:nth-child(-n+2){grid-column:span 3}.nav>.mid{grid-column:span 1}
+.nav{position:fixed;inset:auto 0 0;z-index:5;display:grid;grid-template-columns:repeat(3,minmax(0,92px)) 68px repeat(3,minmax(0,92px));justify-content:center;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(6px + var(--sb));view-transition-name:nav}
+.nav>*{min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--mut);font-size:.82rem;position:relative}
 .nav .ic{width:24px;height:24px}.nav .on{color:var(--acc);font-weight:700}
 .nav .mid{color:var(--ink)}.nav .mid i{display:grid;place-items:center;width:56px;height:56px;margin-top:-30px;border-radius:50%;background:var(--g);color:var(--on);box-shadow:0 0 0 5px var(--bg)}.nav .mid .ic{width:28px;height:28px;stroke-width:2.6}
 
@@ -150,3 +149,5 @@ html[data-nav=fwd]{--x:calc(var(--d)*36px)}html[data-nav=back]{--x:calc(var(--d)
 .sumline.stockline{font-size:1.5rem}
 .known{margin:10px 0 4px}.known .chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px}.known .chip-btn{flex:none;white-space:nowrap}.known [hidden],.known[hidden]{display:none}.known small{opacity:.75}
 form+.acts+.btn{margin-top:10px}
+.reasons.icons{grid-template-columns:repeat(6,1fr)}.reasons.icons label{min-height:48px}
+.billhead{display:flex;align-items:center;gap:12px}.billhead h2{margin:0}.billsum{font-size:1.4rem}.spends .round{flex:none;color:var(--mut)}.spends+.btn{margin-top:12px}

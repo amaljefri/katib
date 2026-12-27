@@ -52,6 +52,13 @@ export const REASONS = {
   car: ['مواصلات', 'Transport'], plane: ['سفر', 'Travel'], bed: ['سكن', 'Stay'], camp: ['كشتة', 'Camping'],
   ticket: ['تذاكر', 'Tickets'], gift: ['هدية', 'Gift'], home: ['إيجار', 'Rent'], bill: ['فواتير', 'Bills'],
 };
+// أيقونات الفواتير
+export const BILL_ICONS = {
+  bill: ['كهرباء', 'Electricity'], water: ['ماء', 'Water'], gas: ['غاز', 'Gas'], wifi: ['إنترنت', 'Internet'], mobile: ['جوال', 'Phone'], tv: ['اشتراكات', 'Subscriptions'],
+  home: ['إيجار', 'Rent'], grocery: ['مقاضي', 'Groceries'], food: ['مطعم', 'Food'], coffee: ['قهوة', 'Coffee'], fuel: ['بنزين', 'Fuel'], car: ['سيارة', 'Car'],
+  fix: ['صيانة', 'Repairs'], health: ['صحة', 'Health'], school: ['تعليم', 'Education'], bag: ['تسوق', 'Shopping'], shirt: ['ملابس', 'Clothes'], game: ['ترفيه', 'Fun'],
+  baby: ['أطفال', 'Children'], paw: ['حيوانات', 'Pets'], gym: ['رياضة', 'Sport'], card: ['أقساط', 'Installments'], gift: ['هدية', 'Gift'], plane: ['سفر', 'Travel'],
+};
 export const reasonText = (e) => e.reason || (REASONS[e.icon] ? L(...REASONS[e.icon]) : L('تسجيلة', 'Entry'));
 
 export const BANKS = ['مصرف الراجحي', 'البنك الأهلي السعودي', 'بنك الرياض', 'مصرف الإنماء', 'البنك السعودي الأول', 'البنك السعودي الفرنسي', 'البنك العربي الوطني',

@@ -1,4 +1,4 @@
-import { L, html, icon, money, signed, num, cur, dateTime, dateOnly, daysWord, REASONS, reasonText, BANKS, transfers, getLang } from './util.js';
+import { L, html, icon, money, signed, num, cur, dateTime, dateOnly, daysWord, REASONS, BILL_ICONS, reasonText, BANKS, transfers, getLang } from './util.js';
 
 const DAY = 864e5;
 let S;
@@ -92,9 +92,9 @@ function header() {
 }
 function nav() {
   const b = (r, i, t, on = [r]) => html`<a href="#/${r}" class="${on.includes(S.route.name) ? 'on' : ''}" ${on.includes(S.route.name) ? html`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`;
-  return html`<nav class="nav" aria-label="${L('التنقل', 'Navigation')}">${b('home', 'user', L('حسابي', 'Account'), ['home', 'log'])}${b('pay', 'repay', L('السداد', 'Repay'))}
+  return html`<nav class="nav" aria-label="${L('التنقل', 'Navigation')}">${b('home', 'user', L('حسابي', 'Account'), ['home', 'log'])}${b('pay', 'repay', L('السداد', 'Repay'))}${b('qattas', 'qatta', L('القَطة', 'Qatta'), ['qattas', 'qatta'])}
     <button class="mid" data-act="sheet" data-s="add"><i>${icon('plus')}</i><span>${L('تسجيل', 'Record')}</span></button>
-    ${b('qattas', 'qatta', L('القَطة', 'Qatta'), ['qattas', 'qatta'])}${b('store', 'store', L('المخزن', 'Stock'))}${b('more', 'more', L('المزيد', 'More'), ['more', 'people', 'statement', 'account', 'widgets'])}</nav>`;
+    ${b('store', 'store', L('المخزن', 'Stock'))}${b('bills', 'receipt', L('فواتير', 'Bills'))}${b('more', 'more', L('المزيد', 'More'), ['more', 'people', 'statement', 'account', 'widgets'])}</nav>`;
 }
 const back = (to, t) => html`<div class="back"><a class="round" href="#/${to}" aria-label="${L('رجوع', 'Back')}">${icon('back', 'flip')}</a><h1>${t}</h1></div>`;
 
@@ -263,7 +263,19 @@ function store() {
     <button class="round" data-act="take" data-id="${p.id}" data-by="-1" aria-label="${L('سحب حبة من', 'Remove one piece of')} ${p.name}" ${p.qty ? '' : html`disabled`}>${icon('minus')}</button><button class="round" data-act="take" data-id="${p.id}" data-by="1" aria-label="${L('إضافة حبة إلى', 'Add one piece of')} ${p.name}">${icon('plus')}</button></li>`)}</ul>` : empty(L('لا توجد منتجات بعد.', 'No products yet.'))}</section>${S.store ? add : ''}`;
 }
 
-const PAGES = { store, widgets, home, pay, qattas, qatta, log, more, people, statement, account };
+// ───────────── فواتير ─────────────
+const billOf = (id) => S.bills.find((b) => b.id === id);
+const billSum = (list) => list.reduce((a, b) => a + b.total, 0);
+function bills() {
+  if (!S.bills) return html`<h1>${L('فواتير', 'Bills')}</h1><section class="card"><p class="mut">${S.fail || L('لحظة…', 'One moment…')}</p></section>`;
+  const total = billSum(S.bills);
+  return html`<h1>${L('فواتير', 'Bills')}</h1>${S.bills.length ? html`<section class="card"><div class="head"><span class="mut">${L('مجموع المصاريف', 'Total spent')}</span><strong class="billsum">${money(total)}</strong></div>
+    <ul class="list">${S.bills.map((b) => html`<li><button class="row" data-act="sheet" data-s="bill" data-id="${b.id}"><span class="av">${icon(b.icon)}</span><div class="grow"><b>${b.name}</b><small>${b.spends.length ? L('آخر مبلغ ', 'Last on ') + dateOnly(b.spends[0].at) : L('لا مصاريف بعد', 'Nothing spent yet')}</small></div>${money(b.total)}</button></li>`)}</ul></section>`
+    : html`<section class="card">${empty(L('لا توجد فواتير بعد.', 'No bills yet.'))}</section>`}
+    <button class="btn" data-act="sheet" data-s="bill-edit">${icon('plus')} ${L('إضافة فاتورة', 'Add bill')}</button>${total ? html`<button class="btn ghost" data-act="sheet" data-s="bills-log">${icon('download')} ${L('تنزيل السجل', 'Download record')}</button>` : ''}`;
+}
+
+const PAGES = { bills, store, widgets, home, pay, qattas, qatta, log, more, people, statement, account };
 export const isPage = (n) => n in PAGES;
 export const page = () => html`${header()}<main class="page">${PAGES[S.route.name]()}</main>${nav()}`;
 
@@ -327,6 +339,17 @@ export const SHEETS = {
     ${err}<button class="btn">${p ? L('حفظ', 'Save') : L('إضافة', 'Add')}</button>${closeBtn()}</form>`;
   },
   'product-remove': () => { const p = product(S.arg); return html`${title(L('حذف ', 'Delete ') + p.name + L('؟', '?'), L('يُحذف المنتج وكميته من مخزنك.', 'The product and its quantity are removed from your stock.'))}<div class="stack"><button class="btn bad" data-act="product-gone" data-id="${p.id}">${L('حذف', 'Delete')}</button><button class="btn ghost" data-act="sheet" data-s="product" data-id="${p.id}">${L('إلغاء', 'Cancel')}</button></div>`; },
+  bill: () => { const b = billOf(S.arg); return html`<div class="billhead"><span class="av">${icon(b.icon)}</span>${title(b.name)}</div><p class="sumline">${money(b.total)}</p>
+    <form data-form="spend" novalidate>${amountField()}${err}<button class="btn">${icon('plus')} ${L('إضافة المبلغ', 'Add amount')}</button></form>
+    ${b.spends.length ? html`<h3>${L('المصاريف', 'Spending')}</h3><ul class="list spends">${b.spends.map((s) => html`<li><div class="grow">${money(s.amount)}<small>${dateTime(s.at)}</small></div><button class="round" data-act="sheet" data-s="spend-remove" data-id="${s.id}" aria-label="${L('حذف مبلغ', 'Delete')} ${num(s.amount)}">${icon('trash')}</button></li>`)}</ul>
+    <button class="btn ghost" data-act="sheet" data-s="bills-log" data-id="${b.id}">${icon('download')} ${L('تنزيل السجل', 'Download record')}</button>` : ''}
+    <div class="acts"><button class="btn ghost" data-act="sheet" data-s="bill-edit" data-id="${b.id}">${L('تعديل', 'Edit')}</button><button class="btn bad" data-act="sheet" data-s="bill-remove" data-id="${b.id}">${L('حذف', 'Delete')}</button></div><div class="stack">${closeBtn(L('إغلاق', 'Close'))}</div>`; },
+  'bill-edit': () => { const b = S.arg ? billOf(S.arg) : null; return html`${title(b ? L('تعديل الفاتورة', 'Edit bill') : L('إضافة فاتورة', 'Add bill'))}<form data-form="bill" novalidate><label for="name">${L('الاسم', 'Name')}</label><input id="name" name="name" maxlength="40" autocomplete="off" value="${b?.name}" required>
+    <fieldset><legend>${L('الأيقونة', 'Icon')}</legend><div class="reasons icons">${Object.entries(BILL_ICONS).map(([k, t]) => html`<label title="${L(...t)}"><input type="radio" name="icon" value="${k}" aria-label="${L(...t)}" ${b?.icon === k ? html`checked` : ''}>${icon(k)}</label>`)}</div></fieldset>${err}<button class="btn">${b ? L('حفظ', 'Save') : L('إضافة', 'Add')}</button>${closeBtn()}</form>`; },
+  'bills-log': () => html`${title(L('تنزيل السجل', 'Download record'), S.arg ? billOf(S.arg).name : L('كل الفواتير', 'All bills'))}<p class="mut">${L('هل تريد مسح المصاريف السابقة بعد التنزيل؟ المسح يصفّر العداد فقط، وتبقى الفاتورة باسمها وأيقونتها.', 'Clear past spending after the download? This only resets the counter; the bill keeps its name and icon.')}</p>
+    <div class="stack"><button class="btn" data-act="bills-pdf" data-id="${S.arg}">${L('تنزيل السجل فقط', 'Download only')}</button><button class="btn bad" data-act="bills-pdf" data-id="${S.arg}" data-reset="1">${L('تنزيل السجل وتصفير العداد', 'Download and reset')}</button>${closeBtn()}</div>`,
+  'spend-remove': () => { const b = S.bills.find((x) => x.spends.some((s) => s.id === S.arg)), s = b.spends.find((x) => x.id === S.arg); return html`${title(L('حذف هذا المبلغ؟', 'Delete this amount?'), L('يُخصم من مصاريف ', 'It is taken off ') + b.name)}<p class="sumline">${money(s.amount)}</p><div class="stack"><button class="btn bad" data-act="spend-gone" data-id="${s.id}" data-bill="${b.id}">${L('حذف', 'Delete')}</button><button class="btn ghost" data-act="sheet" data-s="bill" data-id="${b.id}">${L('إلغاء', 'Cancel')}</button></div>`; },
+  'bill-remove': () => { const b = billOf(S.arg); return html`${title(L('حذف ', 'Delete ') + b.name + L('؟', '?'), L('تُحذف الفاتورة ومصاريفها. نزّل السجل أولاً إن كنت تحتاجه.', 'The bill and its spending are removed. Download the record first if you need it.'))}<div class="stack"><button class="btn bad" data-act="bill-gone" data-id="${b.id}">${L('حذف', 'Delete')}</button><button class="btn ghost" data-act="sheet" data-s="bill" data-id="${b.id}">${L('إلغاء', 'Cancel')}</button></div>`; },
   'new-qatta': () => html`${title(L('قَطة جديدة', 'New qatta'))}<form data-form="new-qatta" novalidate><label for="name">${L('اسم القَطة', 'Qatta name')}</label><input id="name" name="name" maxlength="30" placeholder="${L('مثل: رحلة', 'e.g. Trip')}" required>${invitees()}<p class="mut small">${L('لا يُحسب على أحد شيء قبل أن يوافق على الدعوة.', 'Nobody is charged anything before accepting.')}</p>${modes('all')}<p class="mut small">${L('الأشخاص المسموح لهم تحددهم من إعدادات القَطة.', 'You choose the allowed people in the qatta settings.')}</p>${err}<button class="btn">${L('إنشاء القَطة', 'Create qatta')}</button>${closeBtn()}</form>`,
   'qatta-settings': () => { const q = S.q, own = isMe(q.owner), mine = q.members.find((m) => isMe(m.user)); return html`${title(L('إعدادات القَطة', 'Qatta settings'))}${own ? html`<form data-form="qatta-settings" novalidate><label for="name">${L('اسم القَطة', 'Qatta name')}</label><input id="name" name="name" maxlength="30" value="${q.name}" required>${modes(q.mode)}
       <div class="recorders">${q.members.filter((m) => !isMe(m.user) && m.status !== 'left').length ? html`<div class="chips">${q.members.filter((m) => !isMe(m.user) && m.status !== 'left').map((m) => html`<label class="chip"><input type="checkbox" name="rec" value="${m.id}" ${m.can_record ? html`checked` : ''}><span>${m.name || m.username}</span></label>`)}</div>` : html`<p class="mut small">${L('أنت وحدك تسجّل حتى تدعو أشخاصاً.', 'Only you can record until you invite people.')}</p>`}</div>${err}<button class="btn">${L('حفظ', 'Save')}</button></form>

@@ -1,4 +1,4 @@
-// سجل القَطة كملف PDF: تُرسم الصفحات على canvas (فيشكّل المتصفح الحروف العربية بنفسه) ثم تُحفظ كصور داخل PDF.
+// سجل القَطة أو الفواتير كملف PDF: تُرسم الصفحات على canvas (فيشكّل المتصفح الحروف العربية بنفسه) ثم تُحفظ كصور داخل PDF.
 import { L, num, cur, dateTime, dateOnly, reasonText, transfers } from './util.js';
 
 const W = 1240, H = 1754, M = 90, GREEN = '#0B5C3A', INK = '#17211C', MUT = '#5F6F67', LINE = '#D9E2DD', RED = '#B3261E';
@@ -21,7 +21,7 @@ export async function drawPages(q, me) {
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; pages.push(cv);
     c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
     const h = 120, w = h * logo.width / logo.height; c.drawImage(logo, rtl ? W - M - w : M, 60, w, h);
-    y = 110; text(L('سجل القَطة', 'Qatta record'), W - M, { size: 34, w: 700, color: GREEN, end: true });
+    y = 110; text(q.bills ? L('سجل الفواتير', 'Bills record') : L('سجل القَطة', 'Qatta record'), W - M, { size: 34, w: 700, color: GREEN, end: true });
     y = 152; text(dateTime(Date.now()), W - M, { size: 24, color: MUT, end: true });
     y = 210; rule(GREEN); y = 270;
   };
@@ -31,6 +31,16 @@ export async function drawPages(q, me) {
 
   add();
   text(q.name, M, { size: 46, w: 700, max: 700 });
+  const finish = () => { pages.forEach((p, i) => { c = p.getContext('2d'); y = H - 60; text(L('صدر من كاتب', 'Issued by Katib'), M, { size: 22, color: MUT }); text(`${i + 1} / ${pages.length}`, W - M, { size: 22, color: MUT, end: true, ltr: true }); }); return pages; };
+  if (q.bills) {
+    text(`${L('المجموع', 'Total')} ${num(q.bills.reduce((a, b) => a + b.total, 0))} ${cur()}`, W - M, { size: 36, w: 700, end: true }); y += 44;
+    text(`${me.first} ${me.last}`, M, { size: 24, color: MUT }); y += 24;
+    for (const b of q.bills) {
+      head(b.name); y -= 66; text(`${num(b.total)} ${cur()}`, W - M, { size: 30, w: 700, end: true, color: GREEN }); y += 66;
+      for (const s of b.spends) { room(50); text(dateTime(s.at), M, { size: 25, color: MUT }); text(`${num(s.amount)} ${cur()}`, W - M, { size: 26, end: true }); y += 46; }
+    }
+    return finish();
+  }
   const live = q.entries.filter((e) => !e.voided), total = live.reduce((a, e) => a + e.amount, 0);
   text(`${L('المجموع', 'Total')} ${num(total)} ${cur()}`, W - M, { size: 36, w: 700, end: true }); y += 44;
   text(`${L('أُنشئت في', 'Created')} ${dateOnly(q.at)}${q.closed ? L(' · مغلقة', ' · Closed') : ''}`, M, { size: 24, color: MUT }); y += 24;
@@ -59,8 +69,7 @@ export async function drawPages(q, me) {
     head(L('تحويلات مؤكدة', 'Confirmed transfers'));
     for (const s of done) { room(56); text(`${dateOnly(s.at)} · ${L('من', 'From')} ${name(s.from, s.from_name)} ${L('إلى', 'to')} ${name(s.to, s.to_name)}`, M, { size: 25, max: 800 }); text(`${num(s.amount)} ${cur()}`, W - M, { w: 700, end: true }); y += 50; }
   }
-  pages.forEach((p, i) => { c = p.getContext('2d'); y = H - 60; text(L('صدر من كاتب', 'Issued by Katib'), M, { size: 22, color: MUT }); text(`${i + 1} / ${pages.length}`, W - M, { size: 22, color: MUT, end: true, ltr: true }); });
-  return pages;
+  return finish();
 }
 
 export function toPdf(jpegs) {
@@ -86,7 +95,7 @@ export async function downloadReceipt(q, me) {
   const jpegs = await Promise.all(pages.map((p) => new Promise((ok) => p.toBlob(async (b) => ok(new Uint8Array(await b.arrayBuffer())), 'image/jpeg', 0.92))));
   const blob = toPdf(jpegs), file = new File([blob], `كاتب - ${q.name}.pdf`, { type: blob.type });
   // تطبيق الشاشة الرئيسية في آيفون لا ينزّل الملفات، فنفتح نافذة المشاركة والحفظ.
-  if (navigator.standalone && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { /* أُغلقت */ } return; }
+  if (navigator.standalone && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { return false; /* أُغلقت */ } return true; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }

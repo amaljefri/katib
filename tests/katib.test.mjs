@@ -364,6 +364,23 @@ test('المخزن: الكمية بالحبات، ولا تنزل تحت الص�
   await fails(as(db, m, 'select * from katib.products'), 'permission denied');
 });
 
+test('فواتير: المبالغ تزيد العداد، والتصفير يشمل المحدد فقط، وكل مستخدم يرى فواتيره فقط', async () => {
+  const m = await newUser(db, 'bills1', 'زيد', 'السالم'), n = await newUser(db, 'bills2', 'مها', 'الفهد'), id = uuid(), s1 = uuid(), s2 = uuid(), s3 = uuid();
+  await call(m, 'kt_save_bill', { p_id: id, p_name: 'كهرباء', p_icon: 'bill' });
+  await call(m, 'kt_add_spend', { p_id: s1, p_bill: id, p_amount: 5000 }); await call(m, 'kt_add_spend', { p_id: s1, p_bill: id, p_amount: 5000 }); // ضغطة مكررة
+  await call(m, 'kt_add_spend', { p_id: s2, p_bill: id, p_amount: 2550 });
+  let [b] = await call(m, 'kt_add_spend', { p_id: s3, p_bill: id, p_amount: 100 }); assert.equal(b.total, 7650); assert.equal(b.spends.length, 3);
+  assert.deepEqual(await call(n, 'kt_bills'), []);
+  await fails(call(n, 'kt_add_spend', { p_id: uuid(), p_bill: id, p_amount: 1 }), 'not_found'); await fails(call(n, 'kt_remove_spend', { p_id: s1 }), 'not_found'); await fails(call(n, 'kt_remove_bill', { p_id: id }), 'not_found'); await fails(call(n, 'kt_save_bill', { p_id: id, p_name: 'x', p_icon: 'bill' }), 'not_found');
+  await call(n, 'kt_reset_bills', { p_spends: [s1, s2] }); assert.equal((await call(m, 'kt_bills'))[0].total, 7650);
+  for (const bad of [0, -1, null, 100000001]) await fails(call(m, 'kt_add_spend', { p_id: uuid(), p_bill: id, p_amount: bad }), 'invalid_amount');
+  await fails(call(m, 'kt_save_bill', { p_id: uuid(), p_name: ' ', p_icon: 'bill' }), 'invalid_name'); await fails(call(m, 'kt_save_bill', { p_id: uuid(), p_name: 'x', p_icon: null }), 'icon_needed');
+  [b] = await call(m, 'kt_remove_spend', { p_id: s3 }); assert.equal(b.total, 7550);
+  [b] = await call(m, 'kt_reset_bills', { p_spends: [s1] }); assert.deepEqual([b.name, b.total], ['كهرباء', 2550]);
+  assert.deepEqual(await call(m, 'kt_remove_bill', { p_id: id }), []);
+  await fails(as(db, m, 'select * from katib.spends'), 'permission denied');
+});
+
 test('الإشعارات: للطرف الآخر فقط، ولأجهزة خدمات معروفة، ولا يقرأ المفتاح أحد', async () => {
   const d = await makeDb(), m = await newUser(d, 'push1', 'علي', 'السالم'), n = await newUser(d, 'push2', 'هند', 'الفهد');
   await d.exec(`create schema net; create table net.sent (url text, headers jsonb, body jsonb);
