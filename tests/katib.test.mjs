@@ -258,6 +258,16 @@ test('البريد: ثلاث رسائل فقط بنصها، وفشل الإرس�
     assert.match(m.htmlContent, /قطة بيت على:<br><span[^>]*>هند الفهد: 63 ر\.س<br>علي السالم: 27 ر\.س<\/span><\/p>/); assert.doesNotMatch(m.htmlContent, /السبب|وصلك|كَاتِبٌ/);
   }
   await rpc(d, a, 'kt_void_entry', { p_entry: e1, p_pin: PIN }); assert.deepEqual(await sent(), []);
+  // البلاغ: يُحفظ دائماً، ويُرسل إلى بريد الموقع وحده، والرد يصل إلى صاحبه
+  const report = (p_note, p_id = uuid()) => rpc(d, a, 'kt_report', { p_id, p_note, p_device: 'Android' });
+  await report('قبل ضبط البريد'); assert.deepEqual(await sent(), []);
+  await d.exec(`insert into vault.decrypted_secrets values ('report_inbox', 'inbox@example.com')`);
+  const rid = uuid(); await report(' الزر <b>لا</b> يعمل\r\nفي القَطة \n', rid); await report('مكرر', rid);
+  const [rm, ...rest] = await sent(); assert.equal(rest.length, 0);
+  assert.deepEqual(rm.to, [{ email: 'inbox@example.com' }]); assert.match(rm.replyTo.email, /^mail1@/); assert.equal(rm.subject, 'كاتب: بلاغ عن مشكلة من علي السالم');
+  assert.match(rm.textContent, /^بلاغ عن مشكلة من علي السالم\nالزر <b>لا<\/b> يعمل\nفي القَطة\n\nالمعرّف: mail1\nالبريد: mail1@.*\nالجهاز: Android$/); assert.match(rm.htmlContent, /&lt;b&gt;لا/);
+  await assert.rejects(report(' \n '), /note_needed/); await assert.rejects(report('س'.repeat(1001)), /text_too_long/);
+  for (let i = 0; i < 3; i++) await report('بلاغ ' + i); await assert.rejects(report('سادس'), /too_many_reports/); await sent();
   await d.exec('drop table net.sent');
   assert.equal((await rpc(d, a, 'kt_add_entry', { p_id: uuid(), p_qatta: q1, p_amount: 900, p_payer: a, p_split: [a], p_icon: 'fuel', p_reason: null })).ok, true);
 });

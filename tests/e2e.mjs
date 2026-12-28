@@ -197,6 +197,9 @@ await a.locator('main li:has([data-s=guest-pay])').first().locator('.btn').click
 await a.click('main .row:has-text("أبو سعد")'); await a.waitForSelector('dialog >> text=التحويلات'); await shot(a, '43-guest'); await a.click('dialog [data-s=guest-void]'); await pinOk(a, 'إلغاء التحويل'); assert.equal(await a.locator('main [data-s=guest-pay]').count(), 3);
 await a.click('main .row:has-text("ناصر")'); await a.click('dialog >> text=إخراج'); await a.waitForSelector('dialog .err:has-text("صفراً")'); await a.click('dialog >> text=إغلاق'); await a.waitForSelector('dialog', { state: 'hidden' });
 const [gdl] = await Promise.all([a.waitForEvent('download'), a.click('text=تنزيل السجل')]); if (OUT) await gdl.saveAs(`${OUT}/guests.pdf`);
+// الإبلاغ عن مشكلة
+await a.goto(URL_ + '#/more'); await a.click('main >> text=الإبلاغ عن مشكلة'); await a.click('dialog >> text=إرسال البلاغ'); await a.waitForSelector('dialog .err:has-text("اكتب ملاحظتك")');
+await a.fill('#note', 'زر الحفظ لا يعمل في صفحة المواعيد'); await shot(a, '44-report'); await a.click('dialog >> text=إرسال البلاغ'); await a.waitForSelector('#toast.on:has-text("أُرسل بلاغك")'); await a.waitForSelector('dialog', { state: 'hidden' }); await shot(a, '45-more');
 // لا تمرير أفقي في أي صفحة وبأصغر مقاس
 await a.setViewportSize({ width: 320, height: 640 });
 for (const lang of ['ar', 'en']) {

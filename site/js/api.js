@@ -16,6 +16,8 @@ const ERR = {
   date_past: ['اختر تاريخاً ووقتاً لم يمضِ بعد.', 'Choose a date and time that has not passed.'],
   reminder_past: ['وقت التذكير مضى. اختر ساعات أقل.', 'The reminder time has already passed. Choose fewer hours.'],
   too_many_dates: ['الحد الأعلى 200 موعد قادم.', 'You can have up to 200 upcoming appointments.'],
+  note_needed: ['اكتب ملاحظتك أولاً.', 'Write your note first.'],
+  too_many_reports: ['وصلت 5 بلاغات اليوم. حاول غداً.', 'You sent 5 reports today. Try tomorrow.'],
   guest_exists: ['هذا الاسم موجود في القَطة. ميّزه باسم آخر.', 'That name is already in this qatta. Make it different.'],
   guest_balance: ['لا يمكن إخراجه قبل أن يصير رصيده صفراً.', 'The balance must be zero before removing them.'],
   pay_not_yours: ['المستلم هو من يسجّل هذا التحويل.', 'The receiver records this transfer.'],

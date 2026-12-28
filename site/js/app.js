@@ -296,6 +296,10 @@ const FORMS = {
     if (h && ['off', 'ios'].includes(S.push)) return openSheet('push-ask'); if (h && S.push === 'denied') return openSheet('push-help');
     closeSheet();
   },
+  async report(f) {
+    need(f.get('note').trim(), 'اكتب ملاحظتك أولاً.', 'Write your note first.');
+    await rpc('report', { p_id: S.reqId, p_note: f.get('note'), p_device: navigator.userAgent }); closeSheet(); toast(L('أُرسل بلاغك. شكراً لك', 'Report sent. Thank you'));
+  },
   async spend(f) { S.bills = await rpc('add_spend', { p_id: S.reqId, p_bill: S.arg, p_amount: amountOf(f) }); openSheet('bill', S.arg); paint(true); toast(L('أُضيف المبلغ', 'Amount added')); },
   async product(f) {
     need(f.get('name').trim(), 'اكتب اسم المنتج.', 'Enter the product name.');
