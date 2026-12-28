@@ -39,6 +39,24 @@ export const signed = (h) => html`<span class="${h > 0 ? 'pos' : h < 0 ? 'neg' :
 const fmt = (o) => (ts) => new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'ar-SA-u-nu-latn-ca-gregory', o).format(new Date(ts));
 export const dateTime = fmt({ dateStyle: 'medium', timeStyle: 'short' });
 export const dateOnly = fmt({ dateStyle: 'medium' });
+const timeOnly = fmt({ timeStyle: 'short' }), dayFull = fmt({ weekday: 'long', day: 'numeric', month: 'long' }), dayYear = fmt({ dateStyle: 'full' });
+export const dayNum = fmt({ day: 'numeric' }), monthShort = fmt({ month: 'short' });
+const midnight = (t) => new Date(t).setHours(0, 0, 0, 0);
+// «اليوم 5:00 م»، «غداً 9:00 ص»، «الخميس، 31 ديسمبر، 5:00 م»
+export function whenText(at) {
+  const n = Math.round((midnight(at) - midnight(Date.now())) / 864e5), far = new Date(at).getFullYear() !== new Date().getFullYear();
+  return `${n === 0 ? L('اليوم', 'Today') : n === 1 ? L('غداً', 'Tomorrow') : (far ? dayYear : dayFull)(at)}${L('، ', ', ')}${timeOnly(at)}`;
+}
+export function untilText(at) {
+  const m = Math.max(1, Math.round((new Date(at) - Date.now()) / 6e4)), days = Math.round((midnight(at) - midnight(Date.now())) / 864e5);
+  const [n, u] = m < 60 ? [m, 'minute'] : days < 1 || m < 720 ? [Math.round(m / 60), 'hour'] : [days, 'day'];
+  return new Intl.RelativeTimeFormat(lang === 'en' ? 'en' : 'ar-u-nu-latn').format(n, u).replace('خلال', 'بعد');
+}
+export function hoursWord(n) {
+  if (n % 24 === 0 && n > 24) return daysWord(n / 24).replace('يومان', 'يومين');
+  if (lang === 'en') return n === 1 ? '1 hour' : `${n} hours`;
+  return n === 1 ? 'ساعة' : n === 2 ? 'ساعتين' : n % 100 >= 3 && n % 100 <= 10 ? `${n} ساعات` : `${n} ساعة`;
+}
 
 export function daysWord(n) {
   if (n == null) return L('بدون مهلة', 'No due date');

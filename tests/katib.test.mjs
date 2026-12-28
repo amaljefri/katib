@@ -439,3 +439,70 @@ test('تشفير الإشعار يطابق مثال المعيار RFC 8291، و
   const vk = await crypto.subtle.importKey('raw', unb64(k.public), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
   assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, vk, unb64(sig), new TextEncoder().encode(h + '.' + c)));
 });
+
+test('المواعيد: ترتيب من الأقرب، تذكير مرة واحدة، وخصوصية', async () => {
+  const at = (h) => new Date(Date.now() + h * 36e5).toISOString();
+  const save = (u, o) => call(u, 'kt_save_date', { p_id: uuid(), p_name: 'موعد', p_note: null, p_at: at(48), p_hours: null, p_tz: 'Asia/Riyadh', ...o });
+  const id = uuid();
+  await save(a, { p_name: 'بعيد' });
+  let l = await save(a, { p_id: id, p_name: 'طبيب', p_note: 'خذ التقرير', p_at: at(5), p_hours: 2 });
+  assert.deepEqual(l.map((d) => [d.name, d.note, d.hours, d.reminded]), [['طبيب', 'خذ التقرير', 2, false], ['بعيد', null, null, false]]);
+  assert.deepEqual(await call(s, 'kt_dates'), []);
+  await fails(save(a, { p_at: at(-1) }), 'date_past'); await fails(save(a, { p_at: at(1.5), p_hours: 2 }), 'reminder_past');
+  await fails(save(a, { p_hours: 0 }), 'invalid_hours'); await fails(save(a, { p_name: ' ' }), 'invalid_name');
+  await fails(save(s, { p_id: id }), 'not_found'); await fails(call(s, 'kt_remove_date', { p_id: id }), 'not_found');
+  await call(a, 'kt_push_on', { p_endpoint: 'https://fcm.googleapis.com/fcm/send/dates', p_key: 'B'.repeat(87), p_auth: 'a'.repeat(22) });
+  const run = async () => (await db.query('select katib.date_reminders() n')).rows[0].n;
+  assert.equal(await run(), 0);
+  await db.query(`update katib.appointments set at = '2030-01-01 14:30Z', remind_at = now() - interval '1 minute' where id = $1`, [id]);
+  assert.match((await db.query('select katib.date_text(d) t from katib.appointments d where id = $1', [id])).rows[0].t, /^تذكير بموعد: طبيب\n2030\/01\/01 الساعة 5:30 م$/);
+  assert.equal(await run(), 1); assert.equal(await run(), 0); // مرة واحدة فقط
+  // تعديل الاسم لا يعيد التذكير، وتغيير الوقت يعيده
+  l = await save(a, { p_id: id, p_name: 'طبيب الأسنان', p_at: '2030-01-01T14:30:00Z', p_hours: 2, p_tz: 'خطأ' }); assert.equal(l.find((d) => d.id === id).reminded, true);
+  l = await save(a, { p_id: id, p_name: 'طبيب الأسنان', p_at: at(30), p_hours: 2 }); assert.equal(l[0].reminded, false);
+  await db.query(`update katib.appointments set at = now() - interval '1 minute', remind_at = now() - interval '2 hour' where id = $1`, [id]);
+  assert.equal(await run(), 0); // فات وقته
+  assert.deepEqual((await call(a, 'kt_dates')).map((d) => d.name), ['بعيد', 'طبيب الأسنان']); // الماضي في الآخر
+  assert.equal((await call(a, 'kt_remove_date', { p_id: id })).length, 1);
+  await call(a, 'kt_push_off', { p_endpoint: 'https://fcm.googleapis.com/fcm/send/dates' });
+});
+
+test('أسماء مؤقتة في القطة: قسمة ودفع وتحويل بلا حساب', async () => {
+  const q = uuid(), P = { p_pin: PIN };
+  await call(a, 'kt_new_qatta', { p_id: q, p_name: 'كشتة', p_mode: 'all', p_invites: [{ username: 'sara' }], p_guests: ['فهد', 'أبو سعد'] });
+  await call(s, 'kt_respond_qatta', { p_qatta: q, p_accept: true });
+  const get = (u = a) => call(u, 'kt_qatta', { p_qatta: q });
+  const all = await get(), [f, b] = ['فهد', 'أبو سعد'].map((n) => all.members.find((m) => m.name === n));
+  assert.deepEqual([f.guest, f.status, f.username, all.members[0].user, all.members.length], [true, 'active', undefined, a, 4]);
+  assert.equal((await call(a, 'kt_state')).qattas.find((y) => y.id === q).members, 4);
+  const add = (names) => call(a, 'kt_add_to_qatta', { p_qatta: q, p_invites: [], p_guests: names });
+  await fails(add(['فهد']), 'guest_exists'); await fails(add(['<b>']), 'invalid_name');
+  await fails(call(s, 'kt_add_to_qatta', { p_qatta: q, p_invites: [], p_guests: ['سعد'] }), 'not_allowed');
+  const e = (u, o) => call(u, 'kt_add_entry_split', { p_id: uuid(), p_qatta: q, p_amount: 10000, p_payer: a, p_split: [a, s, f.user, b.user], p_percents: null, p_icon: 'food', p_reason: null, ...o });
+  await e(a); // دفعها أحمد: على كل واحد 2500
+  const ev = (await db.query(`select e.*, katib.mail_text(e, $1) m, katib.email_text(e, $2) t from katib.events e where kind = 'entry' order by id desc limit 1`, [s, s])).rows[0];
+  assert.match(ev.m, /فهد: 25 ر\.س/); assert.deepEqual([...ev.audience].sort(), [a, s].sort());
+  await e(s, { p_payer: f.user, p_split: [s, f.user], p_amount: 1001 }); // دفعها فهد
+  let n = await net(a, q);
+  assert.equal(Object.values(n).reduce((x1, y) => x1 + y, 0), 0); assert.ok([-2500 + 500, -2500 + 501].includes(n[f.user])); assert.equal(n[b.user], -2500);
+  assert.equal((await get()).entries[0].payer_name, 'فهد'); assert.equal((await get()).entries[0].shares.length, 2);
+  await fails(e(a, { p_payer: uuid() }), 'invalid_payer');
+  // التحويل: يسجّله المستلم، ولا يسجّل أحد عن مستلم له حساب
+  const pay = (u, from, to, amount, id = uuid()) => call(u, 'kt_guest_pay', { p_id: id, p_qatta: q, p_from: from, p_to: to, p_amount: amount, ...P });
+  await fails(pay(s, b.user, a, 2500), 'pay_not_yours'); await fails(pay(a, b.user, a, 2501), 'invalid_amount'); await fails(pay(a, s, a, 100), 'not_found'); await fails(pay(x, b.user, a, 1), 'not_found');
+  assert.equal((await call(a, 'kt_guest_pay', { p_id: uuid(), p_qatta: q, p_from: b.user, p_to: a, p_amount: 100, p_pin: '0000' })).error, 'wrong_pin');
+  await fails(call(a, 'kt_remove_guest', { p_guest: b.user }), 'guest_balance');
+  const id = uuid(); await pay(a, b.user, a, 2500, id); await pay(a, b.user, a, 2500, id); // الإعادة لا تكرر
+  assert.equal((await net(a, q))[b.user], 0);
+  await fails(call(s, 'kt_void_guest_pay', { p_id: id, ...P }), 'not_allowed');
+  await call(a, 'kt_void_guest_pay', { p_id: id, ...P }); assert.equal((await net(a, q))[b.user], -2500); await fails(call(a, 'kt_void_guest_pay', { p_id: id, ...P }), 'not_found');
+  await pay(a, b.user, a, 2500); await fails(call(s, 'kt_remove_guest', { p_guest: b.user }), 'not_allowed'); await call(a, 'kt_remove_guest', { p_guest: b.user });
+  assert.equal((await get()).members.find((m) => m.user === b.user).status, 'left');
+  await fails(e(a, { p_split: [a, b.user] }), 'invalid_split');
+  await add(['أبو سعد']); // الاسم متاح من جديد
+  const spare = (await get()).members.find((m) => m.name === 'أبو سعد' && m.status === 'active'); await call(a, 'kt_remove_guest', { p_guest: spare.user });
+  assert.equal((await get()).members.filter((m) => m.name === 'أبو سعد').length, 1); // من لم يُسجَّل عليه شيء يختفي
+  assert.ok(!(await call(a, 'kt_state')).people.some((y) => y.name === 'فهد'));
+  await fails(call(a, 'kt_find_user', { p_username: 'فهد' }), 'invalid_username|user_not_found');
+  await fails(db.query('update katib.guest_shares set amount = 1'), 'immutable_record');
+});

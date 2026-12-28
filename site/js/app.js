@@ -13,7 +13,7 @@ V.bind(S);
 setLang(getLang());
 
 // ───────────── العرض والانتقال ─────────────
-const DEPTH = { home: 0, bills: 1, store: 2, more: 3, pay: 5, qattas: 5, log: 5, qatta: 6, people: 6, statement: 6, account: 6, widgets: 6, layout: 6 };
+const DEPTH = { home: 0, bills: 1, store: 2, more: 3, dates: 4, pay: 5, qattas: 5, log: 5, qatta: 6, people: 6, statement: 6, account: 6, widgets: 6, layout: 6 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let shown = '';
 const markup = () => String(S.stage === 'in' ? V.page() : V[S.stage]());
@@ -57,9 +57,10 @@ async function route() {
 }
 async function loadPage() {
   if (S.route.name === 'qatta') return loadQatta();
-  if (S.route.name === 'home') { const h = V.layout().home; return void await Promise.all([h.includes('bills') && loadBills(), h.includes('store') && loadStore()]); }
+  if (S.route.name === 'home') { const h = V.layout().home; return void await Promise.all([h.includes('bills') && loadBills(), h.includes('store') && loadStore(), h.includes('dates') && loadDates()]); }
   if (S.route.name === 'bills') return loadBills();
   if (S.route.name === 'store') return loadStore();
+  if (S.route.name === 'dates') return loadDates();
   if (S.route.name === 'more') { S.push = await pushState(); return paint(true); }
   if (S.route.name !== 'widgets') return;
   S.link = null;
@@ -68,6 +69,10 @@ async function loadPage() {
 }
 async function loadBills() {
   try { S.bills = await rpc('bills'); } catch (e) { if (!S.bills) S.fail = e.message; else toast(e.message); }
+  paint(true);
+}
+async function loadDates() {
+  try { S.dates = await rpc('dates'); } catch (e) { if (!S.dates) S.fail = e.message; else toast(e.message); }
   paint(true);
 }
 // التخصيص يظهر فوراً، ويُحفظ آخر ترتيب بعد توقف الضغط.
@@ -230,7 +235,7 @@ async function start() {
     else { await stage('login'); if (failed) toast(L('لم يكتمل الدخول. حاول مرة أخرى.', 'Sign-in did not finish. Try again.')); }
   } catch (e) { if (e.code === 'no_session') return stage('login'); S.fail = e.message; stage('failed'); }
 }
-async function leave(keepPush) { if (keepPush !== true) await pushOff().catch(() => {}); await signOut(); S.st = S.q = S.widget = S.link = S.store = S.bills = null; history.replaceState(null, '', '#/home'); stage('login'); }
+async function leave(keepPush) { if (keepPush !== true) await pushOff().catch(() => {}); await signOut(); S.st = S.q = S.widget = S.link = S.store = S.bills = S.dates = null; history.replaceState(null, '', '#/home'); stage('login'); }
 
 // ───────────── النماذج ─────────────
 const amountOf = (f) => { const a = parseAmount(f.get('amount')); need(a, 'أدخل مبلغاً صحيحاً.', 'Enter a valid amount.'); return a; };
@@ -239,6 +244,7 @@ const daysOf = (f) => { if (f.get('days') === '0') return null; const d = f.get(
 const countOf = (v, min = 0) => { const n = digits(v).trim(); need(/^\d{1,7}$/.test(n) && +n >= min, 'أدخل عدداً صحيحاً.', 'Enter a whole number.'); return +n; };
 const idOf = (v) => { const u = String(v || '').trim().toLowerCase(); need(u, 'اكتب المعرّف.', 'Enter the ID.'); return u; };
 const invitesOf = (f) => [...new Set([...f.getAll('users'), ...String(f.get('others') || '').toLowerCase().split(/\s+/).filter(Boolean)])].map((username) => ({ username }));
+const guestsOf = (f) => [...new Set(String(f.get('guests') || '').split(/[\n,،]+/).map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean))];
 const profileArgs = (f) => ({ p_first: f.get('first'), p_last: f.get('last'), p_username: f.get('username'), p_bank_account: digits(f.get('bank_account')), p_bank_name: f.get('bank_name') });
 // ينفّذ ثم يحدّث الشاشة ويغلق النافذة.
 async function commit(fn, args, msg, then) {
@@ -279,6 +285,17 @@ const FORMS = {
     const id = S.arg || S.reqId; S.bills = await rpc('save_bill', { p_id: id, p_name: f.get('name'), p_icon: f.get('icon') });
     openSheet('bill', id); paint(true);
   },
+  async date(f) {
+    const [day, time] = [digits(f.get('day')), digits(f.get('time'))], at = new Date(`${day}T${time}`);
+    need(f.get('name').trim(), 'اكتب اسم الموعد.', 'Enter the name.'); need(day, 'اختر التاريخ.', 'Choose the date.'); need(time && !isNaN(at), 'اختر الوقت.', 'Choose the time.');
+    const h = !f.get('remind') ? null : +digits(f.get('hours') === 'c' ? f.get('chours') : f.get('hours'));
+    need(h === null || (Number.isInteger(h) && h > 0), 'أدخل عدد الساعات.', 'Enter the number of hours.');
+    S.dates = await rpc('save_date', { p_id: S.arg || S.reqId, p_name: f.get('name'), p_note: f.get('note'), p_at: at.toISOString(), p_hours: h, p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    paint(true); toast(S.arg ? L('حُفظ الموعد', 'Appointment saved') : L('أُضيف الموعد', 'Appointment added'));
+    // التذكير إشعار جوال، فلا بد أن تكون الإشعارات مفعّلة
+    if (h && ['off', 'ios'].includes(S.push)) return openSheet('push-ask'); if (h && S.push === 'denied') return openSheet('push-help');
+    closeSheet();
+  },
   async spend(f) { S.bills = await rpc('add_spend', { p_id: S.reqId, p_bill: S.arg, p_amount: amountOf(f) }); openSheet('bill', S.arg); paint(true); toast(L('أُضيف المبلغ', 'Amount added')); },
   async product(f) {
     need(f.get('name').trim(), 'اكتب اسم المنتج.', 'Enter the product name.');
@@ -303,10 +320,12 @@ const FORMS = {
   async alias(f) { await commit('set_alias', { p_person: S.arg, p_alias: f.get('alias') }, L('حُفظ الاسم', 'Name saved')); },
   async 'new-qatta'(f) {
     const id = S.reqId; need(f.get('name').trim(), 'اكتب اسم القَطة.', 'Enter the qatta name.');
-    await commit('create_qatta', { p_id: id, p_name: f.get('name'), p_mode: f.get('mode'), p_invites: invitesOf(f) }, L('أُنشئت القَطة', 'Qatta created'), () => go('qatta/' + id));
+    await commit('new_qatta', { p_id: id, p_name: f.get('name'), p_mode: f.get('mode'), p_invites: invitesOf(f), p_guests: guestsOf(f) }, L('أُنشئت القَطة', 'Qatta created'), () => go('qatta/' + id));
   },
   async 'qatta-settings'(f) { await commit('update_qatta', { p_qatta: S.q.id, p_name: f.get('name'), p_mode: f.get('mode'), p_recorders: f.getAll('rec') }, L('حُفظت الإعدادات', 'Settings saved')); },
-  async 'qatta-invite'(f) { const ps = invitesOf(f); need(ps.length, 'اختر شخصاً أو اكتب معرّفه.', 'Choose someone or enter an ID.'); await commit('invite_qatta', { p_qatta: S.q.id, p_invites: ps }, null, () => openSheet('invited')); },
+  async 'qatta-invite'(f) { const ps = invitesOf(f), gs = guestsOf(f); need(ps.length || gs.length, 'اختر شخصاً أو اكتب معرّفه أو اسمه.', 'Choose someone, or enter an ID or a name.'); await commit('add_to_qatta', { p_qatta: S.q.id, p_invites: ps, p_guests: gs }, ps.length ? null : L('أُضيفت الأسماء', 'Names added'), ps.length ? () => openSheet('invited') : null); },
+  async 'guest-pay'(f) { const [from, to] = S.arg.split(':'); await commit('guest_pay', { p_id: S.reqId, p_qatta: S.q.id, p_from: from, p_to: to, p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل التحويل', 'Transfer recorded')); },
+  async 'guest-void'(f) { await commit('void_guest_pay', { p_id: S.arg, p_pin: pinOf(f) }, L('أُلغي التحويل', 'Transfer voided')); },
   async entry(f) {
     need(f.get('icon') || f.get('reason').trim(), 'اختر رمزاً أو اكتب السبب.', 'Pick a symbol or write the reason.');
     need(f.getAll('split').length, 'اختر شخصاً واحداً على الأقل.', 'Choose at least one person.');
@@ -314,7 +333,9 @@ const FORMS = {
     await commit('add_entry_split', { p_id: S.reqId, p_qatta: S.q.id, p_amount: amountOf(f), p_payer: f.get('payer'), p_split: f.getAll('split'), p_percents: pct && pct.rows.map((r) => r.set), p_icon: f.get('icon'), p_reason: f.get('reason') }, L('سُجّلت في القَطة', 'Entry recorded'));
   },
   async void(f) { await commit('void_entry', { p_entry: S.arg, p_pin: pinOf(f) }, L('أُلغيت التسجيلة', 'Entry voided')); },
-  async settle(f) { need(f.get('to'), 'اختر المستلم.', 'Choose the receiver.'); await commit('settle', { p_id: S.reqId, p_qatta: S.q.id, p_to: f.get('to'), p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل التحويل بانتظار التأكيد', 'Recorded, awaiting confirmation')); },
+  async settle(f) { need(f.get('to'), 'اختر المستلم.', 'Choose the receiver.');
+    if (S.q.members.find((m) => m.user === f.get('to')).guest) return commit('guest_pay', { p_id: S.reqId, p_qatta: S.q.id, p_from: S.st.me.id, p_to: f.get('to'), p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل التحويل', 'Transfer recorded'));
+    await commit('settle', { p_id: S.reqId, p_qatta: S.q.id, p_to: f.get('to'), p_amount: amountOf(f), p_pin: pinOf(f) }, L('سُجّل التحويل بانتظار التأكيد', 'Recorded, awaiting confirmation')); },
 };
 async function guard(el, root, fn) {
   if (S.busy) return;
@@ -410,6 +431,8 @@ const ACTS = {
   'widget-copy': () => copy(iosWidget(S.link, location.origin + location.pathname), L('نُسخ النص', 'Copied')),
   async 'widget-off'() { S.widget = await rpc('widget_off'); S.link = null; paint(true); toast(L('توقفت كل النوافذ', 'All widgets disconnected')); },
   async 'spend-gone'(d) { S.bills = await rpc('remove_spend', { p_id: d.id }); openSheet('bill', d.bill); paint(true); toast(L('حُذف المبلغ', 'Amount deleted')); },
+  async 'date-gone'(d) { S.dates = await rpc('remove_date', { p_id: d.id }); closeSheet(); paint(true); toast(L('حُذف الموعد', 'Appointment deleted')); },
+  'guest-gone': (d) => commit('remove_guest', { p_guest: d.id }, L('أُخرج من القَطة', 'Removed from the qatta')),
   async 'bill-gone'(d) { S.bills = await rpc('remove_bill', { p_id: d.id }); closeSheet(); paint(true); toast(L('حُذفت الفاتورة', 'Bill deleted')); },
   // التنزيل أولاً، ثم يُصفَّر ما ظهر في السجل فقط. إن أُغلقت نافذة الحفظ لا يُصفَّر شيء.
   async 'bills-pdf'(d) {

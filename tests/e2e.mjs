@@ -178,11 +178,30 @@ await s.click('.nav >> text=المزيد'); await s.click('text=معلوماتي
 await s.fill('#password2', 'Newpass-123'); await s.click('text=حفظ كلمة المرور'); await s.waitForSelector('text=حُفظت كلمة المرور'); await shot(s, '22-account');
 await s.click('text=تفعيل على هذا الجهاز'); await s.waitForSelector('text=لم يُفعَّل بعد');
 await signOut(s); await login(s, 'sara', 'Newpass-123'); await later(s);
+// المواعيد: لوحة مرتبة من الأقرب، وتذكير اختياري
+const day = (n) => { const t = new Date(Date.now() + n * 864e5), z = (x) => String(x).padStart(2, '0'); return `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())}`; };
+await a.goto(URL_ + '#/dates'); await a.waitForSelector('main >> text=لا مواعيد قادمة');
+const addDate = async (name, d, time, note, hours) => { await a.click('main .btn:has-text("إضافة موعد")'); await a.fill('#name', name); await a.fill('#day', d); await a.fill('#time', time); if (note) await a.fill('#note', note); if (hours) { await a.click('.remind'); await a.click('dialog .chip:has-text("ساعات أخرى")'); await a.fill('#chours', hours); await shot(a, '36-date-edit'); } await a.click('dialog .btn:text-is("إضافة")'); };
+await addDate('سفر الرياض', day(9), '09:15'); await a.waitForSelector('dialog', { state: 'hidden' });
+await addDate('موعد الأسنان', day(2), '17:30', 'عيادة النخيل، الدور الثاني. أحضر الأشعة السابقة', '٥'); await a.waitForSelector('dialog form', { state: 'detached' }); await a.click('dialog [data-act=close]'); await a.waitForSelector('dialog', { state: 'hidden' });
+assert.deepEqual(await a.locator('main .list .grow > b').allTextContents(), ['موعد الأسنان', 'سفر الرياض']); assert.match(await a.textContent('main .list li'), /5:30 م/); await shot(a, '37-dates');
+await a.click('main .btn:has-text("إضافة موعد")'); await a.fill('#name', 'قديم'); await a.fill('#day', day(-1)); await a.fill('#time', '10:00'); await a.click('dialog .btn:text-is("إضافة")'); await a.waitForSelector('dialog .err:has-text("لم يمضِ")'); await a.click('dialog >> text=إلغاء'); await a.waitForSelector('dialog', { state: 'hidden' });
+await a.click('main .row:has-text("الأسنان")'); await a.waitForSelector('dialog >> text=قبل الموعد بـ 5 ساعات'); await shot(a, '38-date'); await a.click('dialog >> text=تعديل'); assert.equal(await a.inputValue('#time'), '17:30'); assert.equal(await a.inputValue('#chours'), '5'); await a.fill('#name', 'طبيب الأسنان'); await a.click('.remind'); await a.click('dialog .btn:text-is("حفظ")'); await a.waitForSelector('dialog', { state: 'hidden' });
+await a.goto(URL_ + '#/home'); await a.waitForSelector('.pdates >> text=طبيب الأسنان'); await shot(a, '39-home-dates');
+await a.goto(URL_ + '#/dates'); await a.click('main .row:has-text("سفر")'); await a.click('dialog >> text=حذف'); await a.click('dialog [data-act=date-gone]'); await a.waitForSelector('text=سفر الرياض', { state: 'detached' });
+// أسماء مؤقتة: تُكتب عند الإنشاء أو لاحقاً، وتدخل في القسمة والدفع والتحويل
+await a.goto(URL_ + '#/qattas'); await a.click('main >> text=قَطة جديدة'); await a.fill('#name', 'كشتة'); await a.fill('#guests', 'فهد\nأبو سعد'); await shot(a, '40-new-qatta'); await a.click('dialog >> text=إنشاء القَطة'); await a.waitForSelector('.hero'); await a.waitForSelector('main .row:has-text("فهد") >> text=اسم مؤقت');
+await a.click('main [data-s=qatta-invite]'); await a.fill('#guests', 'فهد'); await a.click('dialog .btn:text-is("إضافة")'); await a.waitForSelector('dialog .err:has-text("موجود")'); await a.fill('#guests', 'ناصر'); await a.click('dialog .btn:text-is("إضافة")'); await a.waitForSelector('dialog', { state: 'hidden' });
+await entry(a, '400', 'مطعم'); await entry(a, '40', 'قهوة', 'فهد'); await shot(a, '41-guests'); if (OUT) await a.screenshot({ path: `${OUT}/41-guests-full.png`, fullPage: true });
+await a.locator('main li:has([data-s=guest-pay])').first().locator('.btn').click(); await shot(a, '42-guest-pay'); await pinOk(a, 'تسجيل التحويل'); assert.equal(await a.locator('main [data-s=guest-pay]').count(), 2);
+await a.click('main .row:has-text("أبو سعد")'); await a.waitForSelector('dialog >> text=التحويلات'); await shot(a, '43-guest'); await a.click('dialog [data-s=guest-void]'); await pinOk(a, 'إلغاء التحويل'); assert.equal(await a.locator('main [data-s=guest-pay]').count(), 3);
+await a.click('main .row:has-text("ناصر")'); await a.click('dialog >> text=إخراج'); await a.waitForSelector('dialog .err:has-text("صفراً")'); await a.click('dialog >> text=إغلاق'); await a.waitForSelector('dialog', { state: 'hidden' });
+const [gdl] = await Promise.all([a.waitForEvent('download'), a.click('text=تنزيل السجل')]); if (OUT) await gdl.saveAs(`${OUT}/guests.pdf`);
 // لا تمرير أفقي في أي صفحة وبأصغر مقاس
 await a.setViewportSize({ width: 320, height: 640 });
 for (const lang of ['ar', 'en']) {
   await a.goto(URL_ + '#/more'); await a.click(`.chip-btn[data-v=${lang}]`);
-  for (const h of ['home', 'pay', 'qattas', 'log', 'more', 'people', 'statement', 'account', 'widgets', 'store', 'bills', 'layout']) { await a.goto(URL_ + '#/' + h); await a.waitForTimeout(350); const w = await a.evaluate(() => document.documentElement.scrollWidth); assert.ok(w <= 320, `${h} ${lang}: ${w}`); if (lang === 'en' && h === 'home') await shot(a, '19-en-small'); }
+  for (const h of ['home', 'pay', 'qattas', 'log', 'more', 'people', 'statement', 'account', 'widgets', 'store', 'bills', 'layout', 'dates']) { await a.goto(URL_ + '#/' + h); await a.waitForTimeout(350); const w = await a.evaluate(() => document.documentElement.scrollWidth); assert.ok(w <= 320, `${h} ${lang}: ${w}`); if (lang === 'en' && h === 'home') await shot(a, '19-en-small'); }
   await a.goto(URL_ + '#/qattas'); await a.click('.list a.row'); await a.waitForSelector('.hero'); assert.ok(await a.evaluate(() => document.documentElement.scrollWidth) <= 320); await shot(a, '20-small-' + lang);
 }
 assert.deepEqual(errors, []);
